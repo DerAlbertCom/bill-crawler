@@ -19,7 +19,7 @@
 }
 
 <nav class="filters">
-  <button class="chip" [class.active]="filter() === null" (click)="filter.set(null)">All ({{ documents().length }})</button>
+  <button class="chip" [class.active]="filter() === null" (click)="filter.set(null)">All ({{ groups().length }})</button>
   @for (s of statuses; track s) {
     @if (counts().get(s); as n) {
       <button class="chip" [class.active]="filter() === s" [attr.data-status]="s" (click)="filter.set(s)">{{ s }} ({{ n }})</button>
@@ -32,47 +32,55 @@
     <tr>
       <th>Received</th>
       <th>Sender / Subject</th>
-      <th>File</th>
+      <th>Files</th>
       <th>Status</th>
       <th>Vendor</th>
       <th>Invoice no.</th>
       <th>Date</th>
       <th class="num">Gross</th>
-      <th></th>
     </tr>
   </thead>
   <tbody>
-    @for (d of visible(); track d.id) {
+    @for (g of visible(); track g.id) {
       <tr>
-        <td>{{ d.receivedAt | date: 'dd.MM.yyyy' }}</td>
+        <td>{{ g.receivedAt | date: 'dd.MM.yyyy' }}</td>
         <td>
-          <div>{{ d.sender ?? d.sourceType }}</div>
-          <div class="muted">{{ d.subject }}</div>
+          <div>{{ g.sender ?? g.sourceType }}</div>
+          <div class="muted">{{ g.subject }}</div>
         </td>
-        <td><a [href]="fileUrl(d)" target="_blank" rel="noopener">{{ d.fileName }}</a></td>
         <td>
-          <span class="status" [attr.data-status]="d.status">{{ d.status }}</span>
-          @if (d.invoice?.origin; as origin) {
+          <ul class="files">
+            @for (d of g.documents; track d.id; let i = $index) {
+              <li>
+                <a [href]="fileUrl(d)" (click)="view($event, g, i)">{{ d.fileName }}</a>
+                @if (g.documents.length > 1) {
+                  <span class="status small" [attr.data-status]="d.status">{{ d.status }}</span>
+                }
+                @if (canLearn(g, d)) {
+                  <button class="small link" (click)="learn(d)" [disabled]="busy()">Learn template</button>
+                }
+              </li>
+            }
+          </ul>
+        </td>
+        <td>
+          <span class="status" [attr.data-status]="g.status">{{ g.status }}</span>
+          @if (g.invoice?.origin; as origin) {
             <div class="muted">{{ origin }}</div>
           }
         </td>
-        <td>{{ d.invoice?.vendorName }}</td>
-        <td>{{ d.invoice?.invoiceNumber }}</td>
-        <td>{{ d.invoice?.invoiceDate | date: 'dd.MM.yyyy' }}</td>
+        <td>{{ g.invoice?.vendorName }}</td>
+        <td>{{ g.invoice?.invoiceNumber }}</td>
+        <td>{{ g.invoice?.invoiceDate | date: 'dd.MM.yyyy' }}</td>
         <td class="num">
-          @if (d.invoice?.grossAmount != null) {
-            {{ d.invoice!.grossAmount | currency: (d.invoice!.currency ?? 'EUR') }}
-          }
-        </td>
-        <td>
-          @if (d.status === 'NeedsTemplate' || d.status === 'ParseFailed') {
-            <button class="small" (click)="learn(d)" [disabled]="busy()">Learn template</button>
+          @if (g.invoice?.grossAmount != null) {
+            {{ g.invoice!.grossAmount | currency: (g.invoice!.currency ?? 'EUR') }}
           }
         </td>
       </tr>
     } @empty {
       <tr>
-        <td colspan="9" class="empty">No documents yet. Fetch mail or import files.</td>
+        <td colspan="8" class="empty">No documents yet. Fetch mail or import files.</td>
       </tr>
     }
   </tbody>
@@ -81,8 +89,13 @@
       <tr>
         <td colspan="7">Total of the listed invoices</td>
         <td class="num">{{ total() | currency: 'EUR' }}</td>
-        <td></td>
       </tr>
     </tfoot>
   }
 </table>
+
+<app-document-viewer
+  [documents]="viewing()?.documents ?? []"
+  [start]="viewing()?.start ?? 0"
+  (closed)="viewing.set(null)"
+/>

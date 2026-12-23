@@ -6,8 +6,9 @@ using Microsoft.Extensions.Options;
 namespace BillCrawler.Core.Features.Mail.FetchInvoices;
 
 /// <summary>
-/// Slice: scan the mailbox for invoice mails and store their PDF, image and e-invoice XML attachments plus the
-/// mail body. Mails already stored are skipped, so the fetch can run again and again.
+/// Slice: scan the mailbox for received invoice mails and store their PDF, image and e-invoice XML attachments plus
+/// the mail body. Mails the mailbox sent itself are ignored; mails already stored are skipped, so the fetch can run
+/// again and again.
 /// </summary>
 public static class FetchInvoices
 {
@@ -35,6 +36,10 @@ public static class FetchInvoices
                     scanned--;
                     break;
                 }
+
+                // Invoices the mailbox owner sent are their own (outgoing) invoices, not bills to collect.
+                if (mail.SentByMailbox)
+                    continue;
 
                 var source = new SourceInfo("mail", mail.InternetMessageId ?? mail.Id, mail.Sender, mail.Subject, mail.ReceivedAt);
 
@@ -64,7 +69,7 @@ public static class FetchInvoices
 
                 // The body is kept too: some vendors put the invoice in the mail itself or only link to it.
                 if (await mailbox.GetBodyAsync(mail.Id, ct) is { Length: > 0 } body)
-                    files.Add(new IncomingFile("message.mail.html", "text/html", Encoding.UTF8.GetBytes(body)));
+                    files.Add(new IncomingFile("message.mail.html", "text/html; charset=utf-8", Encoding.UTF8.GetBytes(body)));
 
                 await store.SaveAsync(source, files, ct);
                 saved++;

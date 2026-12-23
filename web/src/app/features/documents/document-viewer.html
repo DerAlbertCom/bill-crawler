@@ -1,0 +1,45 @@
+<dialog #dialog (close)="closed.emit()" (click)="backdropClick($event)">
+  @if (document(); as d) {
+    <div class="viewer">
+      <header>
+        <div class="title">
+          @if (documents().length > 1) {
+            <button class="small secondary" (click)="go(index() - 1)" aria-label="Previous file">‹</button>
+            <span class="muted">{{ index() + 1 }} / {{ documents().length }}</span>
+            <button class="small secondary" (click)="go(index() + 1)" aria-label="Next file">›</button>
+          }
+          <strong class="name" [title]="d.fileName">{{ d.fileName }}</strong>
+        </div>
+        <div class="actions">
+          <a class="button secondary small" [href]="url()" target="_blank" rel="noopener">Open in new tab</a>
+          <a class="button secondary small" [href]="downloadUrl()">Download</a>
+          <button class="small" (click)="close()" aria-label="Close">✕</button>
+        </div>
+      </header>
+      @if (documents().length > 1) {
+        <nav class="pages">
+          @for (p of documents(); track p.id; let i = $index) {
+            <button class="chip" [class.active]="i === index()" (click)="go(i)">{{ p.fileName }}</button>
+          }
+        </nav>
+      }
+      <div class="content">
+        @switch (mode()) {
+          @case ('image') {
+            <img [src]="url()" [alt]="d.fileName" />
+          }
+          @case ('pdf') {
+            <iframe [src]="safeUrl()" [title]="d.fileName"></iframe>
+          }
+          @case ('sandboxed') {
+            <!-- Untrusted mail/web/XML content: no scripts, no forms, no same-origin access. -->
+            <iframe sandbox="" [src]="safeUrl()" [title]="d.fileName"></iframe>
+          }
+          @default {
+            <p class="unsupported">This file type can't be shown in the browser. Use Download to open it.</p>
+          }
+        }
+      </div>
+    </div>
+  }
+</dialog>

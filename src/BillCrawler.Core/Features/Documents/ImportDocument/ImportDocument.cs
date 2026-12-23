@@ -26,6 +26,8 @@ public static class ImportDocument
         ".png" => "image/png",
         ".jpg" or ".jpeg" => "image/jpeg",
         ".tif" or ".tiff" => "image/tiff",
+        ".webp" => "image/webp",
+        ".xml" => "application/xml",
         ".html" or ".htm" => "text/html",
         ".txt" => "text/plain",
         _ => "application/octet-stream",

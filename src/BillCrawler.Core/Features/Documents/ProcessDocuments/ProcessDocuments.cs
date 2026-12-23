@@ -49,7 +49,45 @@ public static class ProcessDocuments
                 results.Add(new Item(doc.Id, result.Status, result.TemplateId, result.Invoice, result.Messages));
                 logger.LogInformation("{Id}: {Status}", doc.Id, result.Status);
             }
+
+            // Siblings of a single document are not loaded, so this needs the full run (which the UI does after learning).
+            if (command.DocumentId is null)
+                results.AddRange(await CoverSiblingsAsync(all, ct));
             return results;
+        }
+
+        /// <summary>Once one file of a mail is parsed, the other files of that mail need no template.</summary>
+        private async Task<List<Item>> CoverSiblingsAsync(List<CollectedDocument> all, CancellationToken ct)
+        {
+            var covered = new List<Item>();
+            foreach (var group in all.GroupBy(d => d.Source))
+            {
+                var files = new List<(CollectedDocument Doc, ProcessingStatus Status)>();
+                foreach (var doc in group)
+                    files.Add((doc, (await store.GetResultAsync(doc, ct))?.Status ?? ProcessingStatus.New));
+
+                foreach (var (doc, invoiceFile) in ToCover(files))
+                {
+                    var result = new ProcessingResult(ProcessingStatus.Covered, null, null,
+                        [$"The invoice of this mail was found in {invoiceFile.FileName}."], DateTimeOffset.UtcNow);
+                    await store.SaveResultAsync(doc, result, ct);
+                    covered.Add(new Item(doc.Id, result.Status, null, null, result.Messages));
+                    logger.LogInformation("{Id}: {Status} by {InvoiceFile}", doc.Id, result.Status, invoiceFile.FileName);
+                }
+            }
+            return covered;
+        }
+
+        /// <summary>The files of one source item that are not parsed while a sibling is, each with that parsed sibling.</summary>
+        public static IEnumerable<(CollectedDocument Doc, CollectedDocument InvoiceFile)> ToCover(
+            IReadOnlyList<(CollectedDocument Doc, ProcessingStatus Status)> files)
+        {
+            var invoiceFile = files.FirstOrDefault(f => f.Status == ProcessingStatus.Parsed).Doc;
+            if (invoiceFile is null)
+                return [];
+            return files
+                .Where(f => f.Status is not (ProcessingStatus.Parsed or ProcessingStatus.Covered))
+                .Select(f => (f.Doc, invoiceFile));
         }
 
         private async Task<ProcessingResult> ProcessAsync(CollectedDocument doc, IReadOnlyList<ParsingTemplate> templateList, CancellationToken ct)

@@ -71,19 +71,24 @@ public sealed class GraphMailboxClient(IOptions<GraphMailOptions> options, IOpti
 
     public async IAsyncEnumerable<MailSummary> ListMessagesAsync(DateTimeOffset since, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var messages = (await MailboxAsync(ct)).Messages;
+        var mailbox = await MailboxAsync(ct);
+        var messages = mailbox.Messages;
+        // /messages spans all folders, Sent Items included. Filtering on the folder server-side is not combinable
+        // with the date filter and sort, so the folder is compared here.
+        var sentItems = await mailbox.MailFolders["sentitems"].GetAsync(r => r.QueryParameters.Select = ["id"], ct);
         var page = await messages.GetAsync(r =>
         {
             r.QueryParameters.Filter = $"receivedDateTime ge {since.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}";
             r.QueryParameters.Orderby = ["receivedDateTime desc"];
-            r.QueryParameters.Select = ["id", "subject", "from", "receivedDateTime", "hasAttachments", "bodyPreview", "internetMessageId"];
+            r.QueryParameters.Select = ["id", "subject", "from", "receivedDateTime", "hasAttachments", "bodyPreview", "internetMessageId", "parentFolderId", "isDraft"];
             r.QueryParameters.Top = 50;
         }, ct);
 
         while (page?.Value is not null)
         {
             foreach (var m in page.Value)
-                yield return new MailSummary(m.Id!, m.InternetMessageId, m.From?.EmailAddress?.Address, m.Subject, m.BodyPreview, m.ReceivedDateTime, m.HasAttachments == true);
+                yield return new MailSummary(m.Id!, m.InternetMessageId, m.From?.EmailAddress?.Address, m.Subject, m.BodyPreview, m.ReceivedDateTime, m.HasAttachments == true,
+                    SentByMailbox: m.IsDraft == true || (sentItems?.Id is { } sentId && m.ParentFolderId == sentId));
 
             if (page.OdataNextLink is not { } next)
                 break;
