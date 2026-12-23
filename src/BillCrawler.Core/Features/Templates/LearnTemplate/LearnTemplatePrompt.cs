@@ -21,7 +21,9 @@ internal static class LearnTemplatePrompt
         Do two things:
 
         1. Extract the invoice data from the text ("invoice"). Use ISO dates (YYYY-MM-DD) and plain decimal
-           numbers with a dot (1234.56). Use an empty string for values the document does not contain.
+           numbers with a dot (1234.56). Use an empty string for values the document does not contain; never invent
+           one. invoiceDate and grossAmount are required. invoiceNumber may be empty when the document has none
+           (small receipts); then set fields.invoiceNumber to null.
            Set isInvoice to false (and explain in reason, otherwise leave reason empty) when the text is not an invoice, credit note or receipt,
            such as a newsletter, an order confirmation without amounts, or a shipping notice.
 

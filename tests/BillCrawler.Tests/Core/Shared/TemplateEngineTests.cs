@@ -205,4 +205,28 @@ public class TemplateEngineTests
         Assert.Equal("Muster Telekom GmbH", result.Invoice.VendorName);
         Assert.Empty(result.Errors);
     }
+
+    [Fact]
+    public void Parse_accepts_an_invoice_without_a_number()
+    {
+        var template = Template();
+        template.Fields.InvoiceNumber = null;
+
+        var result = TemplateEngine.Parse(template, Invoice);
+
+        Assert.Equal(0, result.RequiredMissing);
+        Assert.Null(result.Invoice.InvoiceNumber);
+    }
+
+    [Fact]
+    public void ParseBest_prefers_a_template_that_also_reads_the_invoice_number()
+    {
+        var noNumber = OtherLayout();
+        noNumber.Fields.GrossAmount = Template().Fields.GrossAmount;
+        noNumber.Fields.InvoiceNumber = new FieldRule { Pattern = @"Belegnummer:\s*(?<value>\S+)" };
+
+        var attempt = TemplateEngine.ParseBest([noNumber, Template()], Invoice, "rechnung@muster-telekom.de");
+
+        Assert.Equal("muster-telekom", attempt?.Template.Id);
+    }
 }

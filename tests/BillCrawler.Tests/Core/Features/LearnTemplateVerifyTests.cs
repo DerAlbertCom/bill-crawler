@@ -49,8 +49,15 @@ public class LearnTemplateVerifyTests
     [Fact]
     public void Reports_required_values_the_ai_left_out()
     {
-        var problems = LearnTemplate.Verify(Template(), Expected with { InvoiceNumber = null }, Text, null);
-        Assert.Contains(problems, p => p.Contains("invoice.invoiceNumber is required"));
+        var problems = LearnTemplate.Verify(Template(), Expected with { InvoiceDate = null }, Text, null);
+        Assert.Contains(problems, p => p.Contains("invoice.invoiceDate is required"));
+    }
+
+    [Fact]
+    public void An_invoice_without_a_number_needs_no_number()
+    {
+        Assert.Empty(LearnTemplate.Handler.MissingRequired(Expected with { InvoiceNumber = null }));
+        Assert.Equal(["invoiceDate", "grossAmount"], LearnTemplate.Handler.MissingRequired(Expected with { InvoiceDate = "", GrossAmount = null }));
     }
 
     [Fact]

@@ -18,6 +18,9 @@ public sealed record TemplateParseResult(InvoiceData Invoice, IReadOnlyList<Fiel
 public sealed record TemplateAttempt(ParsingTemplate Template, TemplateParseResult Result, IReadOnlyList<ParsingTemplate> Candidates)
 {
     public int RequiredMissing => Result.RequiredMissing;
+
+    /// <summary>Lower is better: a missing required field weighs more than a missing invoice number.</summary>
+    internal int Score => RequiredMissing * 2 + (string.IsNullOrWhiteSpace(Result.Invoice.InvoiceNumber) ? 1 : 0);
 }
 
 /// <summary>Applies <see cref="ParsingTemplate"/>s to text. Pure and deterministic: no I/O, no AI.</summary>
@@ -28,8 +31,11 @@ public static class TemplateEngine
 
     private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant;
 
-    /// <summary>The fields an invoice needs to count as parsed.</summary>
-    public static readonly string[] RequiredFields = [nameof(InvoiceData.InvoiceNumber), nameof(InvoiceData.InvoiceDate), nameof(InvoiceData.GrossAmount)];
+    /// <summary>
+    /// The fields an invoice needs to count as parsed. The invoice number is not one of them: small receipts
+    /// (Kleinbetragsrechnungen) and some payment receipts carry none. A template still reads it when there is one.
+    /// </summary>
+    public static readonly string[] RequiredFields = [nameof(InvoiceData.InvoiceDate), nameof(InvoiceData.GrossAmount)];
 
     public static bool Matches(ParsingTemplate template, string text, string? sender)
     {
@@ -61,10 +67,10 @@ public static class TemplateEngine
             .ToList();
 
     /// <summary>
-    /// Runs the matching templates best first and returns the first one that reads every required field.
-    /// Anchors often identify only the vendor (a footer, a VAT id) and not its layout, so the best-ranked template is
-    /// not always the one that fits. When none reads every required field, the one with the fewest missing required
-    /// fields is returned (ties go to the better rank). Null when no template matches.
+    /// Runs the matching templates best first and returns the first one that reads every required field and the
+    /// invoice number. Anchors often identify only the vendor (a footer, a VAT id) and not its layout, so the
+    /// best-ranked template is not always the one that fits. Otherwise the one with the fewest missing required
+    /// fields wins, then the one with an invoice number, then the better rank. Null when no template matches.
     /// </summary>
     public static TemplateAttempt? ParseBest(IEnumerable<ParsingTemplate> templates, string text, string? sender)
     {
@@ -73,9 +79,9 @@ public static class TemplateEngine
         foreach (var template in candidates)
         {
             var attempt = new TemplateAttempt(template, Parse(template, text), candidates);
-            if (attempt.RequiredMissing == 0)
+            if (attempt.Score == 0)
                 return attempt;
-            if (best is null || attempt.RequiredMissing < best.RequiredMissing)
+            if (best is null || attempt.Score < best.Score)
                 best = attempt;
         }
         return best;

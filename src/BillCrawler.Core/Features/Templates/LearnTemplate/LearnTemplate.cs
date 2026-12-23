@@ -50,6 +50,9 @@ public static class LearnTemplate
             if (text.Text.Length > MaxTextLength)
                 return Fail($"The extracted text has {text.Text.Length} characters, more than the limit of {MaxTextLength}.");
 
+            logger.LogInformation("{DocumentId}: learning a template with {Model} (from {Sender}, \"{Subject}\", {Length} characters, up to {MaxAttempts} attempts)",
+                doc.Id, ai.Description, doc.Source.Sender ?? "unknown sender", doc.Source.Subject, text.Text.Length, command.MaxAttempts);
+
             var messages = new List<AiMessage>
             {
                 new(AiRole.User, LearnTemplatePrompt.FirstMessage(text.Text, doc.Source.Sender, doc.Source.Subject, command.Hint)),
@@ -69,7 +72,7 @@ public static class LearnTemplate
                 catch (JsonException ex)
                 {
                     response = null;
-                    logger.LogWarning(ex, "AI answer was not valid JSON");
+                    logger.LogWarning(ex, "{DocumentId}: attempt {Attempt}/{MaxAttempts}: the AI's answer is not valid JSON", doc.Id, attempt, command.MaxAttempts);
                 }
 
                 if (response is null)
@@ -78,7 +81,17 @@ public static class LearnTemplate
                 }
                 else if (!response.IsInvoice)
                 {
+                    logger.LogInformation("{DocumentId}: the AI says this is not an invoice: {Reason}", doc.Id, response.Reason);
                     return Fail($"The AI says this is not an invoice: {response.Reason}", attempt);
+                }
+                else if (MissingRequired(response.Invoice) is { Count: > 0 } missing)
+                {
+                    // The AI read the document and found no such value; asking again does not put one there.
+                    var problem = $"The AI found no {string.Join(" and ", missing)} in the document, and an invoice needs "
+                        + (missing.Count == 1 ? "it" : "them") + ". If the value is there, point to it with a hint.";
+                    logger.LogWarning("{DocumentId}: attempt {Attempt}/{MaxAttempts}: no {Fields} found in the document, giving up",
+                        doc.Id, attempt, command.MaxAttempts, string.Join(", ", missing));
+                    return Fail(problem, attempt);
                 }
                 else
                 {
@@ -93,19 +106,29 @@ public static class LearnTemplate
                             invoice = invoice with { Origin = $"template:{template.Id}" };
                             await store.SaveResultAsync(doc, new ProcessingResult(ProcessingStatus.Parsed, template.Id, invoice, [], DateTimeOffset.UtcNow), ct);
                         }
-                        logger.LogInformation("Learned template {Id} for {Vendor} in {Attempts} attempt(s)", template.Id, template.VendorName, attempt);
+                        logger.LogInformation("{DocumentId}: learned template {TemplateId} for {Vendor} in {Attempt}/{MaxAttempts} attempt(s){Saved}",
+                            doc.Id, template.Id, template.VendorName, attempt, command.MaxAttempts, command.Save ? "" : " (dry run, not saved)");
                         return new Result(true, template, invoice, attempt, [], ai.Description);
                     }
                 }
 
-                logger.LogInformation("Attempt {Attempt}: template rejected: {Problems}", attempt, string.Join("; ", problems));
+                logger.LogInformation("{DocumentId}: attempt {Attempt}/{MaxAttempts}: template {TemplateId} rejected, {Count} problem(s):{Problems}",
+                    doc.Id, attempt, command.MaxAttempts, response?.Template.TemplateId ?? "(none)", problems.Count, Bullets(problems));
                 messages.Add(new AiMessage(AiRole.User, LearnTemplatePrompt.Feedback(problems)));
             }
 
+            logger.LogWarning("{DocumentId}: no valid template after {MaxAttempts} attempts; last problems:{Problems}",
+                doc.Id, command.MaxAttempts, Bullets(problems));
             return new Result(false, null, null, command.MaxAttempts, problems, ai.Description);
 
             Result Fail(string problem, int attempts = 0) => new(false, null, null, attempts, [problem], ai.Description);
         }
+
+        private static string Bullets(IEnumerable<string> lines) => string.Concat(lines.Select(l => "\n  - " + l));
+
+        /// <summary>Required values the AI left empty, as JSON field names.</summary>
+        internal static List<string> MissingRequired(LearnTemplatePrompt.ExtractedInvoice invoice) =>
+            TemplateEngine.RequiredFields.Where(f => ExpectedValue(invoice, f) is null).Select(Camel).ToList();
 
         private ParsingTemplate ToTemplate(LearnTemplatePrompt.TemplateDraft draft, CollectedDocument doc) => new()
         {
