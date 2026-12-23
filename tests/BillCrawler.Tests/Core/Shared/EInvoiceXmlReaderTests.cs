@@ -55,6 +55,13 @@ public class EInvoiceXmlReaderTests
         """;
 
     [Fact]
+    public void Reads_xml_with_a_leading_byte_order_mark()
+    {
+        Assert.True(EInvoiceXmlReader.TryRead("\uFEFF" + Cii, out var inv));
+        Assert.Equal("471102", inv.InvoiceNumber);
+    }
+
+    [Fact]
     public void Reads_cii_zugferd_facturx()
     {
         Assert.True(EInvoiceXmlReader.TryRead(Cii, out var inv));

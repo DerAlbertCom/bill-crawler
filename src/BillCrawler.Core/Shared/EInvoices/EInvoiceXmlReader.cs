@@ -28,7 +28,8 @@ public static class EInvoiceXmlReader
         try
         {
             // DTDs are refused: invoice XML comes from outside and must not resolve external entities.
-            using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
+            // A byte order mark left in the string (bytes decoded without detecting it) makes the XML invalid.
+            using var reader = XmlReader.Create(new StringReader(xml.TrimStart('\uFEFF')), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
             doc = XDocument.Load(reader);
         }
         catch (XmlException)
