@@ -5,6 +5,7 @@ using BillCrawler.Core.Shared.Storage;
 using BillCrawler.Core.Shared.Text;
 using HtmlAgilityPack;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 
 namespace BillCrawler.Infrastructure.Text;
@@ -45,12 +46,63 @@ public sealed class PdfHtmlTextExtractor : ITextExtractor
         var sb = new StringBuilder();
         foreach (var page in doc.GetPages())
         {
-            sb.AppendLine(ContentOrderTextExtractor.GetText(page));
+            sb.AppendLine(ReplaceUnmappedGlyphs(ContentOrderTextExtractor.GetText(page), UnmappedGlyphTexts(page)));
             sb.AppendLine();
         }
         var text = TextNormalizer.Normalize(sb.ToString());
 
         return new ExtractedDocument(text, text.Count(char.IsLetterOrDigit) < MinimumTextCharacters, EmbeddedInvoiceXml(doc));
+    }
+
+    /// <summary>
+    /// Some PDFs map glyphs to U+0000 in the font's ToUnicode table and give the real text in a marked-content span's
+    /// <c>/ActualText</c> instead (Stripe invoices do this for the hyphen between capitals: <c>QJVHXXGJ-0004</c>).
+    /// Returns, for every U+0000 letter of the page in content order, its actual text, or null when there is none.
+    /// </summary>
+    private static List<string?> UnmappedGlyphTexts(Page page)
+    {
+        var actual = new Dictionary<Letter, string>(ReferenceEqualityComparer.Instance);
+        Collect(page.GetMarkedContents());
+        return page.Letters.Where(IsUnmapped).Select(l => actual.GetValueOrDefault(l)).ToList();
+
+        void Collect(IEnumerable<MarkedContentElement> elements)
+        {
+            foreach (var element in elements)
+            {
+                var unmapped = element.Letters.Where(IsUnmapped).ToList();
+                // Only spans of unmapped glyphs: their actual text replaces nothing readable.
+                if (element.ActualText is { } text && unmapped.Count > 0 && unmapped.Count == element.Letters.Count)
+                {
+                    actual.TryAdd(unmapped[0], text);
+                    foreach (var rest in unmapped.Skip(1))
+                        actual.TryAdd(rest, "");
+                }
+                Collect(element.Children);
+            }
+        }
+
+        static bool IsUnmapped(Letter letter) => letter.Value == "\0";
+    }
+
+    /// <summary>
+    /// Replaces the U+0000 characters of <paramref name="text"/>, in order, with <paramref name="replacements"/>.
+    /// Only when the counts agree; otherwise the text is left alone (the normalizer turns leftovers into spaces).
+    /// </summary>
+    public static string ReplaceUnmappedGlyphs(string text, IReadOnlyList<string?> replacements)
+    {
+        if (replacements.Count == 0 || replacements.All(r => r is null) || text.Count(c => c == '\0') != replacements.Count)
+            return text;
+
+        var sb = new StringBuilder(text.Length);
+        var next = 0;
+        foreach (var c in text)
+        {
+            if (c == '\0')
+                sb.Append(replacements[next++] ?? "\0");
+            else
+                sb.Append(c);
+        }
+        return sb.ToString();
     }
 
     /// <summary>ZUGFeRD 2.x / Factur-X / XRechnung hybrid PDFs (PDF/A-3) carry the invoice XML as an embedded file.</summary>

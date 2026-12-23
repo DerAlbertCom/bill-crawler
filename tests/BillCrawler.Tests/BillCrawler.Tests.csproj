@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\BillCrawler.Core\BillCrawler.Core.csproj" />
+    <ProjectReference Include="..\..\src\BillCrawler.Infrastructure\BillCrawler.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>
