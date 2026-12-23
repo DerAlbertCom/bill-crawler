@@ -9,7 +9,9 @@ namespace BillCrawler.Infrastructure.Portals;
 public sealed record PortalCredentials(string Username, string Password);
 
 /// <summary>A file a portal crawler downloaded.</summary>
-public sealed record PortalDownload(string InvoiceId, DateTimeOffset? InvoiceDate, string FileName, byte[] Content);
+/// <param name="Mail">The stored mail the invoice belongs to, when the crawler knows it (e.g. it followed that mail's
+/// link). Otherwise the runner looks for the announcing mail by vendor domain and date.</param>
+public sealed record PortalDownload(string InvoiceId, DateTimeOffset? InvoiceDate, string FileName, byte[] Content, SourceInfo? Mail = null);
 
 /// <summary>
 /// One web portal (e.g. a telecom or utility customer area). Each implementation logs in, opens the invoice list
@@ -25,6 +27,9 @@ public interface IPortalCrawler
 
     /// <summary>The page with the invoice list; <c>portals record</c> opens it.</summary>
     Uri StartUrl { get; }
+
+    /// <summary>False for a portal whose invoices open without an account (links in the vendor's mails).</summary>
+    bool NeedsLogin => true;
 
     /// <summary>Opens <see cref="StartUrl"/> and logs in if the portal asks for it.</summary>
     Task EnsureLoggedInAsync(IPage page, PortalCredentials credentials, CancellationToken ct);
@@ -49,8 +54,7 @@ public sealed class PlaywrightPortalRunner(
     public async Task<int> RunAsync(string name, DateTimeOffset since, bool headless, CancellationToken ct)
     {
         var crawler = Find(name);
-        var credentials = CredentialsFor(crawler.Name)
-                          ?? throw new InvalidOperationException($"Portals:{crawler.Name}:Username and :Password must be set.");
+        var credentials = RequiredCredentials(crawler);
 
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright, headless);
@@ -77,8 +81,9 @@ public sealed class PlaywrightPortalRunner(
     public async Task LoginAsync(string name, bool headless, CancellationToken ct)
     {
         var crawler = Find(name);
-        var credentials = CredentialsFor(crawler.Name)
-                          ?? throw new InvalidOperationException($"Portals:{crawler.Name}:Username and :Password must be set.");
+        if (!crawler.NeedsLogin)
+            return;
+        var credentials = RequiredCredentials(crawler);
 
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright, headless);
@@ -98,6 +103,9 @@ public sealed class PlaywrightPortalRunner(
     /// <summary>True when credentials for the portal are configured.</summary>
     public bool HasCredentials(string name) => CredentialsFor(name) is not null;
 
+    /// <summary>False when the portal's invoices open without logging in.</summary>
+    public bool NeedsLogin(string name) => Find(name).NeedsLogin;
+
     /// <summary>
     /// Files a download under the mail that announced it (one entry per invoice), or as its own portal item when no
     /// such mail is stored. False when it was stored before, in either place.
@@ -111,6 +119,17 @@ public sealed class PlaywrightPortalRunner(
         var originPrefix = $"portal:{crawler.Name}:";
         var origin = originPrefix + download.InvoiceId;
         var file = new IncomingFile(download.FileName, "application/pdf", download.Content, origin);
+
+        if (download.Mail is { } known && store.Exists(known))
+        {
+            var received = known.ReceivedAt ?? download.InvoiceDate ?? DateTimeOffset.UtcNow;
+            var files = await store.ListAsync(received.AddDays(-1), received.AddDays(1), ct).ToListAsync(ct);
+            if (files.Any(d => d.Origin == origin))
+                return false;
+            await store.AddFilesAsync(known, [file], ct);
+            logger.LogInformation("{Portal}: added {File} to the mail \"{Subject}\" of {Received:d}", crawler.Name, download.FileName, known.Subject, known.ReceivedAt);
+            return true;
+        }
 
         if (download.InvoiceDate is { } date)
         {
@@ -204,6 +223,12 @@ public sealed class PlaywrightPortalRunner(
             return await playwright.Chromium.LaunchAsync(options);
         }
     }
+
+    private PortalCredentials RequiredCredentials(IPortalCrawler crawler) =>
+        CredentialsFor(crawler.Name)
+        ?? (crawler.NeedsLogin
+            ? throw new InvalidOperationException($"Portals:{crawler.Name}:Username and :Password must be set.")
+            : new PortalCredentials("", ""));
 
     private PortalCredentials? CredentialsFor(string portal)
     {

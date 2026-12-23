@@ -74,8 +74,43 @@ public static class ProcessDocuments
 
             // Siblings of a single document are not loaded, so this needs the full run (which the UI does after learning).
             if (command.DocumentId is null)
+            {
                 results.AddRange(await CoverSiblingsAsync(all, ct));
+                await JoinPaymentReceiptsAsync(all, ct);
+            }
             return results;
+        }
+
+        /// <summary>
+        /// Joins a payment receipt (PayPal) into the merchant's invoice for the same payment (<see cref="PaymentReceiptMatcher"/>),
+        /// so the two show as one entry and the amount is counted once.
+        /// </summary>
+        private async Task JoinPaymentReceiptsAsync(List<CollectedDocument> all, CancellationToken ct)
+        {
+            var entries = new List<PaymentReceiptMatcher.Entry>();
+            foreach (var group in all.GroupBy(d => d.Source))
+            {
+                var parsed = new List<(CollectedDocument Doc, InvoiceData Invoice)>();
+                var markedNotInvoice = false;
+                foreach (var doc in group)
+                {
+                    var result = await store.GetResultAsync(doc, ct);
+                    markedNotInvoice |= result?.Mark == UserMark.NotInvoice;
+                    if (result is { Status: ProcessingStatus.Parsed, Invoice: { } invoice })
+                        parsed.Add((doc, invoice));
+                }
+                if (markedNotInvoice || parsed.Count == 0)
+                    continue;
+                // The invoice file's figures beat the mail body's.
+                var best = parsed.OrderBy(p => p.Doc.Kind == DocumentKind.MailBody).First();
+                entries.Add(new PaymentReceiptMatcher.Entry(group.Key, best.Invoice));
+            }
+
+            foreach (var (receipt, invoice) in PaymentReceiptMatcher.Match(entries))
+            {
+                await store.UpdateSourceAsync(receipt with { JoinedTo = SourceInfo.GroupIdOf(invoice) }, ct);
+                logger.LogInformation("Joined the receipt \"{Receipt}\" into \"{Invoice}\" of {Received:d}", receipt.Subject, invoice.Subject, invoice.ReceivedAt);
+            }
         }
 
         /// <summary>Once one file of a mail is parsed, the other files of that mail need no template.</summary>

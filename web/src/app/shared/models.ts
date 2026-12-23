@@ -42,6 +42,8 @@ export interface DocumentItem {
   mark: UserMark | null;
   /** The mailbox folder the mail was in when last fetched. */
   folder?: string | null;
+  /** The file's own item when it was joined into this entry (a PayPal receipt in the vendor's invoice mail). */
+  joinedFrom?: string | null;
 }
 
 /** All files of one source item (a mail and its attachments), counted as one invoice. Grouped by the API. */
@@ -188,6 +190,8 @@ export interface PortalJob {
 
 export interface PortalInfo {
   name: string;
+  /** False: the invoices open without an account (links in the vendor's mails), no credentials or login needed. */
+  needsLogin: boolean;
   hasCredentials: boolean;
   /** When the browser session (login) was last saved; null: never logged in. */
   sessionSavedAt: string | null;

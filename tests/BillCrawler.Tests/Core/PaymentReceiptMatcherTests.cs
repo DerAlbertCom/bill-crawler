@@ -1,0 +1,57 @@
+using BillCrawler.Core.Shared.Storage;
+
+namespace BillCrawler.Tests.Core;
+
+public class PaymentReceiptMatcherTests
+{
+    private static readonly DateTimeOffset Day = new(2026, 7, 20, 0, 24, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void Joins_a_PayPal_receipt_into_the_merchants_invoice_of_the_same_payment()
+    {
+        var paddle = Entry("paddle", "help@paddle.com", "Paddle.com Market Ltd", 65.55m, "USD", Day);
+        var paypal = Entry("paypal", "service@paypal.de", "Paddle.net", 65.55m, "USD", Day.AddMinutes(1));
+
+        var pair = Assert.Single(PaymentReceiptMatcher.Match([paddle, paypal]));
+
+        Assert.Equal(paypal.Source, pair.Receipt);
+        Assert.Equal(paddle.Source, pair.Invoice);
+    }
+
+    [Theory]
+    [InlineData(65.56, "USD", 0, "help@paddle.com")] // other amount
+    [InlineData(65.55, "EUR", 0, "help@paddle.com")] // other currency
+    [InlineData(65.55, "USD", 5, "help@paddle.com")] // too far apart
+    [InlineData(65.55, "USD", 0, "billing@sizzy.co")] // other merchant
+    public void Leaves_receipts_alone_that_do_not_fit(decimal gross, string currency, int daysLater, string sender)
+    {
+        var invoice = Entry("inv", sender, null, gross, currency, Day.AddDays(daysLater));
+        var paypal = Entry("paypal", "service@paypal.de", "Paddle.net", 65.55m, "USD", Day);
+
+        Assert.Empty(PaymentReceiptMatcher.Match([invoice, paypal]));
+    }
+
+    [Fact]
+    public void Each_invoice_takes_one_receipt_and_joined_ones_stay()
+    {
+        var invoice = Entry("inv", "help@paddle.com", null, 10m, "USD", Day);
+        var joined = Entry("p1", "service@paypal.de", "Paddle.net", 10m, "USD", Day) with
+        {
+            Source = new SourceInfo("mail", "p1", "service@paypal.de", null, Day, JoinedTo: "mail:inv"),
+        };
+        var second = Entry("p2", "service@paypal.de", "Paddle.net", 10m, "USD", Day);
+
+        Assert.Empty(PaymentReceiptMatcher.Match([invoice, joined, second]));
+    }
+
+    [Theory]
+    [InlineData("Paddle.net", new[] { "paddle" })]
+    [InlineData("Hetzner Online GmbH", new[] { "hetzner" })]
+    [InlineData(null, new string[0])]
+    public void Merchant_words_skip_legal_forms_and_domains(string? name, string[] expected) =>
+        Assert.Equal(expected, PaymentReceiptMatcher.MerchantWords(name));
+
+    private static PaymentReceiptMatcher.Entry Entry(string id, string sender, string? vendor, decimal gross, string currency, DateTimeOffset received) =>
+        new(new SourceInfo("mail", id, sender, null, received),
+            new InvoiceData { VendorName = vendor, GrossAmount = gross, Currency = currency, InvoiceDate = DateOnly.FromDateTime(received.UtcDateTime) });
+}

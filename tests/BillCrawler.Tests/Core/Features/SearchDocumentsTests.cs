@@ -100,6 +100,27 @@ public class SearchDocumentsTests
         Assert.Equal(["mail:a"], recent.Items.Select(g => g.Id));
     }
 
+    [Fact]
+    public async Task A_joined_receipt_shows_in_the_invoice_entry_and_is_counted_once()
+    {
+        var store = new MemoryStore();
+        store.Add("paddle", "help@paddle.com", "Your Sizzy invoice", Day, ("Paddle_1.pdf", ProcessingStatus.Parsed, 65.55m), ("message.mail.html", ProcessingStatus.Covered, null));
+        store.Add("paypal", "service@paypal.de", "Beleg für Ihre Zahlung an Paddle.net", Day.AddMinutes(1), "mail:paddle", ("message.mail.html", ProcessingStatus.Parsed, 65.55m));
+        var handler = new SearchDocuments.Handler(store);
+
+        var result = await handler.HandleAsync(new SearchDocuments.Query(), CancellationToken.None);
+
+        var entry = Assert.Single(result.Items);
+        Assert.Equal("mail:paddle", entry.Id);
+        Assert.Equal("help@paddle.com", entry.Sender);
+        Assert.Equal(["Paddle_1.pdf", "message.mail.html", "message.mail.html"], entry.Documents.Select(d => d.FileName));
+        Assert.Equal("mail:paypal", entry.Documents[2].JoinedFrom);
+        Assert.Equal([new SearchDocuments.Amount("EUR", 65.55m)], result.Totals);
+
+        var byReceipt = await handler.HandleAsync(new SearchDocuments.Query("paypal"), CancellationToken.None);
+        Assert.Equal(["mail:paddle"], byReceipt.Items.Select(g => g.Id));
+    }
+
     private static SearchDocuments.Item File(string group, string fileName, DocumentKind kind, ProcessingStatus status, decimal? gross = null) =>
         new($"{group}/{fileName}", group, fileName, kind, "mail", "billing@example.com", "Your invoice", Day, status, null,
             gross is null ? null : new InvoiceData { GrossAmount = gross, InvoiceNumber = $"{kind}-{gross}", Currency = "EUR" }, null, null);
@@ -111,9 +132,12 @@ public class SearchDocumentsTests
 
         private readonly List<(CollectedDocument Doc, ProcessingResult? Result)> _docs = [];
 
-        public void Add(string mailId, string sender, string subject, DateTimeOffset receivedAt, params (string File, ProcessingStatus Status, decimal? Gross)[] files)
+        public void Add(string mailId, string sender, string subject, DateTimeOffset receivedAt, params (string File, ProcessingStatus Status, decimal? Gross)[] files) =>
+            Add(mailId, sender, subject, receivedAt, null, files);
+
+        public void Add(string mailId, string sender, string subject, DateTimeOffset receivedAt, string? joinedTo, params (string File, ProcessingStatus Status, decimal? Gross)[] files)
         {
-            var source = new SourceInfo("mail", mailId, sender, subject, receivedAt);
+            var source = new SourceInfo("mail", mailId, sender, subject, receivedAt, JoinedTo: joinedTo);
             foreach (var (file, status, gross) in files)
             {
                 var kind = file.EndsWith(".mail.html") ? DocumentKind.MailBody : CollectedDocument.KindFromFileName(file);

@@ -30,6 +30,7 @@ public sealed record PortalJobStatus(
     string? CodePrompt,
     string? Error);
 
+/// <param name="NeedsLogin">False when the portal's invoices open without an account (links in the vendor's mails).</param>
 /// <param name="MailsWithoutInvoice">Stored mails from the vendor (last year) without an invoice file and not marked
 /// "not an invoice": the invoice is still on the portal.</param>
 /// <param name="OldestMailWithoutInvoice">Received date of the oldest of them, to fetch from.</param>
@@ -39,7 +40,8 @@ public sealed record PortalInfo(
     DateTimeOffset? SessionSavedAt,
     PortalJobStatus? Job,
     int MailsWithoutInvoice = 0,
-    DateTimeOffset? OldestMailWithoutInvoice = null);
+    DateTimeOffset? OldestMailWithoutInvoice = null,
+    bool NeedsLogin = true);
 
 public sealed class PortalJobRunningException(string portal) : InvalidOperationException($"{portal}: a run is already going on.");
 
@@ -88,7 +90,7 @@ public sealed class PortalJobs(
                     pending.Add(mail);
             }
             result.Add(new PortalInfo(portal, runner.HasCredentials(portal), runner.SessionSavedAt(portal), Status(portal),
-                pending.Count, pending.FirstOrDefault()?.ReceivedAt));
+                pending.Count, pending.FirstOrDefault()?.ReceivedAt, runner.NeedsLogin(portal)));
         }
         return result;
     }
