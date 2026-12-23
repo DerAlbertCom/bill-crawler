@@ -74,6 +74,8 @@ public enum ProcessingStatus
     NeedsOcr,
     /// <summary>A template matched but required fields could not be parsed.</summary>
     ParseFailed,
+    /// <summary>Not parsed itself, but another file of the same source item (e.g. the mail's PDF) provided the invoice.</summary>
+    Covered,
 }
 
 /// <summary>Processing state stored next to a document.</summary>

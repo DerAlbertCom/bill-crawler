@@ -1,5 +1,6 @@
 using BillCrawler.Api.Hosting;
 using BillCrawler.Core.Shared.Storage;
+using Microsoft.Net.Http.Headers;
 using Import = BillCrawler.Core.Features.Documents.ImportDocument.ImportDocument;
 using List = BillCrawler.Core.Features.Documents.ListDocuments.ListDocuments;
 using Process = BillCrawler.Core.Features.Documents.ProcessDocuments.ProcessDocuments;
@@ -15,10 +16,27 @@ public sealed class ListDocumentsEndpoint : IEndpoint
             .WithName("ListDocuments")
             .WithTags("Documents");
 
-        app.MapGet("/documents/file/{**id}", async (string id, IDocumentStore store, CancellationToken ct) =>
-                await store.GetAsync(id, ct) is { } doc
-                    ? Results.File(doc.FilePath, doc.ContentType, doc.FileName, enableRangeProcessing: true)
-                    : Results.NotFound())
+        app.MapGet("/documents/file/{**id}", async (string id, bool? download, IDocumentStore store, HttpContext http, CancellationToken ct) =>
+            {
+                if (await store.GetAsync(id, ct) is not { } doc) return Results.NotFound();
+
+                // Inline by default so the browser can show the file in the viewer dialog; ?download=true saves it.
+                var contentType = string.IsNullOrEmpty(doc.ContentType) || doc.ContentType == "application/octet-stream"
+                    ? Import.ContentTypeFor(doc.FileName)
+                    : doc.ContentType;
+                // Mail bodies are always stored as UTF-8 (older ones without saying so).
+                if (doc.Kind == DocumentKind.MailBody && !contentType.Contains("charset", StringComparison.OrdinalIgnoreCase))
+                    contentType += "; charset=utf-8";
+                var disposition = new ContentDispositionHeaderValue(download == true ? "attachment" : "inline");
+                disposition.SetHttpFileName(doc.FileName);
+                http.Response.Headers.ContentDisposition = disposition.ToString();
+                http.Response.Headers.XContentTypeOptions = "nosniff";
+                // Mail bodies and imported HTML are untrusted: never let them run scripts on our origin.
+                if (contentType.StartsWith("text/html", StringComparison.OrdinalIgnoreCase))
+                    http.Response.Headers.ContentSecurityPolicy = "sandbox";
+
+                return Results.File(doc.FilePath, contentType, enableRangeProcessing: true);
+            })
             .WithName("GetDocumentFile")
             .WithTags("Documents");
     }

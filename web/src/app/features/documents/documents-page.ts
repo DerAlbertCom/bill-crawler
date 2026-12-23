@@ -3,10 +3,12 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { DocumentItem, ProcessingStatus, errorMessage } from '../../shared/models';
 import { DocumentsApi } from './documents.api';
+import { DocumentGroup, groupDocuments } from './document-groups';
+import { DocumentViewer } from './document-viewer';
 
 @Component({
   selector: 'app-documents-page',
-  imports: [CurrencyPipe, DatePipe],
+  imports: [CurrencyPipe, DatePipe, DocumentViewer],
   templateUrl: './documents-page.html',
   styleUrl: './documents-page.scss',
 })
@@ -18,20 +20,24 @@ export class DocumentsPage {
   protected readonly filter = signal<ProcessingStatus | null>(null);
   protected readonly busy = signal<string | null>(null);
   protected readonly message = signal<{ text: string; error: boolean } | null>(null);
+  protected readonly viewing = signal<{ documents: DocumentItem[]; start: number } | null>(null);
+
+  /** One entry per mail (or other source item), so a mail with PDF, XML and body counts once. */
+  protected readonly groups = computed(() => groupDocuments(this.documents()));
 
   protected readonly visible = computed(() => {
     const f = this.filter();
-    return f ? this.documents().filter((d) => d.status === f) : this.documents();
+    return f ? this.groups().filter((g) => g.status === f) : this.groups();
   });
 
   protected readonly counts = computed(() => {
     const counts = new Map<ProcessingStatus, number>();
-    for (const d of this.documents()) counts.set(d.status, (counts.get(d.status) ?? 0) + 1);
+    for (const g of this.groups()) counts.set(g.status, (counts.get(g.status) ?? 0) + 1);
     return counts;
   });
 
   protected readonly total = computed(() =>
-    this.visible().reduce((sum, d) => sum + (d.invoice?.grossAmount ?? 0), 0),
+    this.visible().reduce((sum, g) => sum + (g.invoice?.grossAmount ?? 0), 0),
   );
 
   constructor() {
@@ -40,6 +46,18 @@ export class DocumentsPage {
 
   protected fileUrl(d: DocumentItem) {
     return this.api.fileUrl(d.id);
+  }
+
+  /** Opens the viewer dialog; ctrl/cmd/middle click keeps the browser's own new-tab behaviour. */
+  protected view(event: MouseEvent, group: DocumentGroup, start: number) {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+    event.preventDefault();
+    this.viewing.set({ documents: group.documents, start });
+  }
+
+  /** Only while the mail has no invoice yet: once one file is parsed, the others need no template. */
+  protected canLearn(g: DocumentGroup, d: DocumentItem) {
+    return g.status !== 'Parsed' && (d.status === 'NeedsTemplate' || d.status === 'ParseFailed');
   }
 
   protected async reload() {

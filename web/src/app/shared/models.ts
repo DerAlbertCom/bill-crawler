@@ -1,6 +1,7 @@
 /** Mirrors the API contracts of BillCrawler.Core. */
 
-export type ProcessingStatus = 'New' | 'Parsed' | 'NeedsTemplate' | 'NeedsOcr' | 'ParseFailed';
+/** Covered: not parsed itself, but another file of the same mail provided the invoice. */
+export type ProcessingStatus = 'New' | 'Parsed' | 'NeedsTemplate' | 'NeedsOcr' | 'ParseFailed' | 'Covered';
 
 export type DocumentKind = 'Pdf' | 'Image' | 'MailBody' | 'Html' | 'EInvoiceXml' | 'Unknown';
 
@@ -19,6 +20,8 @@ export interface InvoiceData {
 
 export interface DocumentItem {
   id: string;
+  /** Same for all files of one source item, e.g. a mail with its attachments and body. */
+  groupId: string;
   fileName: string;
   kind: DocumentKind;
   sourceType: string;

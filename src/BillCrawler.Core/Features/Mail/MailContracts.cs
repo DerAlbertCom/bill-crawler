@@ -13,6 +13,7 @@ public sealed class MailFetchOptions
     public int DefaultLookbackDays { get; set; } = 90;
 }
 
+/// <param name="SentByMailbox">Written by the mailbox owner (sent or draft): an outgoing invoice, not one to collect.</param>
 public sealed record MailSummary(
     string Id,
     string? InternetMessageId,
@@ -20,14 +21,15 @@ public sealed record MailSummary(
     string? Subject,
     string? Preview,
     DateTimeOffset? ReceivedAt,
-    bool HasAttachments);
+    bool HasAttachments,
+    bool SentByMailbox = false);
 
 public sealed record MailAttachmentInfo(string Id, string Name, string ContentType, long Size, bool IsInline);
 
 /// <summary>Port: read access to one mailbox (Office 365 via Microsoft Graph in Infrastructure).</summary>
 public interface IMailboxClient
 {
-    /// <summary>Newest first.</summary>
+    /// <summary>Newest first, from all folders; <see cref="MailSummary.SentByMailbox"/> marks the mailbox's own mails.</summary>
     IAsyncEnumerable<MailSummary> ListMessagesAsync(DateTimeOffset since, CancellationToken ct = default);
 
     /// <summary>File attachments without their content.</summary>

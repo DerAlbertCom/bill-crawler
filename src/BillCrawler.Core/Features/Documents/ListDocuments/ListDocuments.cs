@@ -7,8 +7,10 @@ public static class ListDocuments
 {
     public sealed record Query(ProcessingStatus? Status = null);
 
+    /// <param name="GroupId">Same for all files of one source item (e.g. a mail with its attachments and body).</param>
     public sealed record Item(
         string Id,
+        string GroupId,
         string FileName,
         DocumentKind Kind,
         string SourceType,
@@ -30,10 +32,12 @@ public static class ListDocuments
                 var status = result?.Status ?? ProcessingStatus.New;
                 if (query.Status is { } wanted && wanted != status)
                     continue;
-                items.Add(new Item(doc.Id, doc.FileName, doc.Kind, doc.Source.SourceType, doc.Source.Sender, doc.Source.Subject,
+                items.Add(new Item(doc.Id, GroupIdOf(doc.Source), doc.FileName, doc.Kind, doc.Source.SourceType, doc.Source.Sender, doc.Source.Subject,
                     doc.Source.ReceivedAt, status, result?.TemplateId, result?.Invoice));
             }
             return items.OrderByDescending(i => i.ReceivedAt).ToList();
         }
     }
+
+    public static string GroupIdOf(SourceInfo source) => $"{source.SourceType}:{source.SourceId}";
 }
