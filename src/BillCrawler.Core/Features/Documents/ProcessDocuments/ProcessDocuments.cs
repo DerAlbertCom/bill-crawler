@@ -130,19 +130,21 @@ public static class ProcessDocuments
 
             // Embedded e-invoice data or a matching template proves an invoice, so a rule only decides for everything else:
             // a sender can send newsletters and invoices, and a rule for the sender must not hide its invoices.
-            var template = text.NeedsOcr ? null : TemplateEngine.FindTemplate(templateList, text.Text, doc.Source.Sender);
-            if (template is null && rule is not null)
+            var attempt = text.NeedsOcr ? null : TemplateEngine.ParseBest(templateList, text.Text, doc.Source.Sender);
+            if (attempt is null && rule is not null)
                 return NotInvoiceBy(rule);
 
             if (text.NeedsOcr)
                 return new ProcessingResult(ProcessingStatus.NeedsOcr, null, null, ["Document has no text layer; OCR is not implemented yet."], DateTimeOffset.UtcNow);
 
-            if (template is null)
+            if (attempt is null)
                 return new ProcessingResult(ProcessingStatus.NeedsTemplate, null, null, ["No template matches this document."], DateTimeOffset.UtcNow);
 
-            var parsed = TemplateEngine.Parse(template, text.Text);
+            var (template, parsed, candidates) = attempt;
             var errors = parsed.Errors.Select(e => $"{e.Field}: {e.Error}").ToList();
-            var requiredMissing = parsed.Errors.Any(e => TemplateEngine.RequiredFields.Contains(e.Field));
+            var requiredMissing = attempt.RequiredMissing > 0;
+            if (requiredMissing && candidates.Count > 1)
+                errors.Add($"Also tried: {string.Join(", ", candidates.Where(c => c != template).Select(c => c.Id))}.");
             return new ProcessingResult(
                 requiredMissing ? ProcessingStatus.ParseFailed : ProcessingStatus.Parsed,
                 template.Id, parsed.Invoice with { Origin = $"template:{template.Id}" }, errors, DateTimeOffset.UtcNow);

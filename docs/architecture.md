@@ -11,6 +11,7 @@ src/
         FetchInvoices/         FetchInvoices.Command / Result / Handler / InvoiceMailRules (resumable, see below)
       Documents/
         ListDocuments/  ImportDocument/  ProcessDocuments/
+        ShowText/              a document's text as templates see it (`documents text`)
         SearchDocuments/       one row per mail, filters, server-side paging (web UI)
         MarkNotInvoice/  MarkInvoice/  user decisions, MarkNotInvoice can save a rule
       Rules/
@@ -61,8 +62,11 @@ Rules:
 
 1. **Structured data first.** ZUGFeRD / Factur-X PDFs embed CII XML, XRechnung arrives as CII or UBL XML.
    These are read directly. No template or AI is involved.
-2. **Deterministic templates.** Every other document is reduced to normalized text, and the best matching template
-   (anchor texts + optional sender domain) extracts the fields with regexes.
+2. **Deterministic templates.** Every other document is reduced to normalized text, and the matching templates
+   (anchor texts + optional sender domain) extract the fields with regexes. They are tried best first (most anchors);
+   the first that reads every required field wins, so a vendor-wide template cannot hide a fitting layout template.
+   A layout that many vendors share (PayPal, Stripe, app-store receipts) gets one template whose `vendorName` rule
+   reads the merchant from the text.
 3. **AI only to write templates.** For a document without a template, `LearnTemplate` sends the text to the AI.
    The AI returns the extracted values *and* a template. The template engine then runs that template on the same
    text. Only a template that reproduces the AI's values is saved; otherwise the differences go back to the AI

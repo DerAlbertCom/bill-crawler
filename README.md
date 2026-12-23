@@ -20,6 +20,7 @@ dotnet test
 dotnet run --project src/BillCrawler.Cli -- --help
 dotnet run --project src/BillCrawler.Cli -- documents import invoice.pdf --sender billing@vendor.de
 dotnet run --project src/BillCrawler.Cli -- documents process
+dotnet run --project src/BillCrawler.Cli -- documents text "<document-id>"          # the text templates see
 dotnet run --project src/BillCrawler.Cli -- documents list
 dotnet run --project src/BillCrawler.Cli -- templates learn "<document-id>"     # calls the AI
 ```

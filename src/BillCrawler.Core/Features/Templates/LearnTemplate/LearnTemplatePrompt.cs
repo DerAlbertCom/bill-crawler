@@ -21,7 +21,9 @@ internal static class LearnTemplatePrompt
         Do two things:
 
         1. Extract the invoice data from the text ("invoice"). Use ISO dates (YYYY-MM-DD) and plain decimal
-           numbers with a dot (1234.56). Use an empty string for values the document does not contain.
+           numbers with a dot (1234.56). Use an empty string for values the document does not contain; never invent
+           one. invoiceDate and grossAmount are required. invoiceNumber may be empty when the document has none
+           (small receipts); then set fields.invoiceNumber to null.
            Set isInvoice to false (and explain in reason, otherwise leave reason empty) when the text is not an invoice, credit note or receipt,
            such as a newsletter, an order confirmation without amounts, or a shipping notice.
 
@@ -30,8 +32,15 @@ internal static class LearnTemplatePrompt
 
         Template rules:
         - match.requiredText: 2 to 4 strings that appear in every invoice of this vendor and layout and identify
-          it: legal company name, VAT id (USt-IdNr.), commercial register number, a fixed heading. Never use
-          values that change per invoice (numbers, dates, amounts, customer name).
+          it. Never use values that change per invoice (numbers, dates, amounts, customer name).
+          A vendor often sends several layouts (old and new designs, subscription renewal vs. single purchase,
+          payment receipt vs. refund), and payment providers such as PayPal, Stripe or Apple send receipts for
+          many merchants. Legal company name, VAT id (USt-IdNr.), commercial register number, imprint and footer
+          text appear in all of them, so they name the vendor but not the layout. Use at most two such strings,
+          and include at least one that only this layout has: a fixed heading or the label your amount or date
+          pattern is anchored on (e.g. "Von dir bezahlt" or "Gesamtbetrag"). Then the template matches only
+          documents its patterns can read. For a payment provider's receipt, read the merchant with
+          fields.vendorName instead of putting it in requiredText.
         - match.senderDomains: the vendor's mail domain when the sender is known and belongs to the vendor;
           otherwise an empty list.
         - fields: one rule per field, or null when the invoice has no such field.
@@ -47,6 +56,12 @@ internal static class LearnTemplatePrompt
           * culture: for Date and Decimal, e.g. "de-DE" for 1.234,56 or "en-US" for 1,234.56; otherwise an empty string.
           * pick: First, or Last when the label appears more than once and the last occurrence is the right one
             (e.g. a final total after subtotals).
+        - fields.vendorName: null for a vendor's own invoices. Use a pattern only when the layout is shared by many
+          vendors, e.g. a PayPal, Stripe or app-store receipt naming the merchant ("Händler (?<value>.+)$" or the
+          line after "Zahlung an"). Then templateId and template.vendorName name the provider and layout
+          (e.g. "paypal-beleg", "PayPal"), not the merchant, and requiredText contains no merchant name, so one
+          template serves every merchant. Prefer the provider's transaction code as invoiceNumber: the merchant's
+          order number is often missing.
         - grossAmount is the total amount to pay including VAT. netAmount is the total without VAT, taxAmount the
           total VAT.
         - templateId: a short lowercase slug for vendor and layout, e.g. "telekom-mobilfunk".
@@ -91,6 +106,9 @@ internal static class LearnTemplatePrompt
     private static readonly string[] FieldNames =
         ["invoiceNumber", "invoiceDate", "dueDate", "netAmount", "taxAmount", "grossAmount", "currency", "customerNumber"];
 
+    /// <summary>The template can also read the vendor; the extracted invoice has vendorName anyway.</summary>
+    private static readonly string[] TemplateFieldNames = ["vendorName", .. FieldNames];
+
     public static readonly string Schema = $$"""
         {
           "type": "object",
@@ -128,9 +146,9 @@ internal static class LearnTemplatePrompt
                 "fields": {
                   "type": "object",
                   "additionalProperties": false,
-                  "required": [{{string.Join(", ", FieldNames.Select(f => $"\"{f}\""))}}],
+                  "required": [{{string.Join(", ", TemplateFieldNames.Select(f => $"\"{f}\""))}}],
                   "properties": {
-                    {{string.Join(",\n", FieldNames.Select(f => $"\"{f}\": {{ \"anyOf\": [{{ \"$ref\": \"#/$defs/rule\" }}, {{ \"type\": \"null\" }}] }}"))}}
+                    {{string.Join(",\n", TemplateFieldNames.Select(f => $"\"{f}\": {{ \"anyOf\": [{{ \"$ref\": \"#/$defs/rule\" }}, {{ \"type\": \"null\" }}] }}"))}}
                   }
                 }
               }

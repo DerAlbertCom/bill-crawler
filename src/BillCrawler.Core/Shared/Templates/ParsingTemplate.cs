@@ -40,6 +40,12 @@ public sealed class TemplateMatch
 
 public sealed class TemplateFields
 {
+    /// <summary>
+    /// Optional: reads the vendor from the text, for layouts that many vendors share (payment receipts from PayPal,
+    /// Stripe, app stores). Without it, or when it does not match, the template's <see cref="ParsingTemplate.VendorName"/> is used.
+    /// </summary>
+    public FieldRule? VendorName { get; set; }
+
     public FieldRule? InvoiceNumber { get; set; }
     public FieldRule? InvoiceDate { get; set; }
     public FieldRule? DueDate { get; set; }
@@ -52,6 +58,7 @@ public sealed class TemplateFields
     [JsonIgnore]
     public IEnumerable<(string Name, FieldRule? Rule)> All =>
     [
+        (nameof(VendorName), VendorName),
         (nameof(InvoiceNumber), InvoiceNumber),
         (nameof(InvoiceDate), InvoiceDate),
         (nameof(DueDate), DueDate),

@@ -131,4 +131,102 @@ public class TemplateEngineTests
 
         Assert.Equal("muster-telekom", TemplateEngine.FindTemplate([generic, specific], Invoice, "rechnung@muster-telekom.de")?.Id);
     }
+
+    /// <summary>Matches on the same vendor anchors with more of them, but reads another layout's labels.</summary>
+    private static ParsingTemplate OtherLayout()
+    {
+        var other = Template();
+        other.Id = "muster-telekom-neu";
+        other.Match = new TemplateMatch { RequiredText = ["Muster Telekom GmbH", "DE123456789", "Rechnung"], SenderDomains = ["muster-telekom.de"] };
+        other.Fields.GrossAmount = new FieldRule { Pattern = @"Von dir bezahlt\s+(?<value>[\d.,]+)", Type = FieldType.Decimal, Culture = "de-DE" };
+        return other;
+    }
+
+    [Fact]
+    public void ParseBest_falls_back_to_a_lower_ranked_template_that_reads_the_required_fields()
+    {
+        var attempt = TemplateEngine.ParseBest([OtherLayout(), Template()], Invoice, "rechnung@muster-telekom.de");
+
+        Assert.NotNull(attempt);
+        Assert.Equal("muster-telekom", attempt.Template.Id);
+        Assert.Equal(0, attempt.RequiredMissing);
+        Assert.Equal(1499.40m, attempt.Result.Invoice.GrossAmount);
+        Assert.Equal(["muster-telekom-neu", "muster-telekom"], attempt.Candidates.Select(c => c.Id));
+    }
+
+    [Fact]
+    public void ParseBest_keeps_the_best_ranked_template_when_it_reads_the_required_fields()
+    {
+        var other = OtherLayout();
+        other.Fields.GrossAmount = Template().Fields.GrossAmount;
+
+        Assert.Equal("muster-telekom-neu", TemplateEngine.ParseBest([Template(), other], Invoice, "rechnung@muster-telekom.de")?.Template.Id);
+    }
+
+    [Fact]
+    public void ParseBest_returns_the_template_with_the_fewest_missing_required_fields_when_none_fits()
+    {
+        var oneMissing = Template();
+        oneMissing.Fields.GrossAmount = new FieldRule { Pattern = @"Endbetrag\s+(?<value>[\d.,]+)", Type = FieldType.Decimal };
+        var twoMissing = OtherLayout();
+        twoMissing.Fields.InvoiceNumber = new FieldRule { Pattern = @"Belegnummer:\s*(?<value>\S+)" };
+
+        var attempt = TemplateEngine.ParseBest([twoMissing, oneMissing], Invoice, "rechnung@muster-telekom.de");
+
+        Assert.Equal("muster-telekom", attempt?.Template.Id);
+        Assert.Equal(1, attempt?.RequiredMissing);
+    }
+
+    [Fact]
+    public void ParseBest_returns_null_when_no_template_matches() =>
+        Assert.Null(TemplateEngine.ParseBest([Template()], Invoice, "rechnung@andere.de"));
+
+    [Fact]
+    public void Parse_reads_the_vendor_from_the_text_when_the_template_has_a_vendor_rule()
+    {
+        var template = Template();
+        template.VendorName = "PayPal";
+        template.Fields.VendorName = new FieldRule { Pattern = @"^(?<value>.+?) · Hauptstraße" };
+
+        var result = TemplateEngine.Parse(template, Invoice);
+
+        Assert.Equal("Muster Telekom GmbH", result.Invoice.VendorName);
+        Assert.Empty(result.Errors);
+    }
+
+    [Fact]
+    public void Parse_falls_back_to_the_template_vendor_when_the_vendor_rule_misses()
+    {
+        var template = Template();
+        template.Fields.VendorName = new FieldRule { Pattern = @"Händler (?<value>.+)$" };
+
+        var result = TemplateEngine.Parse(template, Invoice);
+
+        Assert.Equal("Muster Telekom GmbH", result.Invoice.VendorName);
+        Assert.Empty(result.Errors);
+    }
+
+    [Fact]
+    public void Parse_accepts_an_invoice_without_a_number()
+    {
+        var template = Template();
+        template.Fields.InvoiceNumber = null;
+
+        var result = TemplateEngine.Parse(template, Invoice);
+
+        Assert.Equal(0, result.RequiredMissing);
+        Assert.Null(result.Invoice.InvoiceNumber);
+    }
+
+    [Fact]
+    public void ParseBest_prefers_a_template_that_also_reads_the_invoice_number()
+    {
+        var noNumber = OtherLayout();
+        noNumber.Fields.GrossAmount = Template().Fields.GrossAmount;
+        noNumber.Fields.InvoiceNumber = new FieldRule { Pattern = @"Belegnummer:\s*(?<value>\S+)" };
+
+        var attempt = TemplateEngine.ParseBest([noNumber, Template()], Invoice, "rechnung@muster-telekom.de");
+
+        Assert.Equal("muster-telekom", attempt?.Template.Id);
+    }
 }

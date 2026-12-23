@@ -9,6 +9,18 @@ public sealed record FieldResult(string Field, string? Raw, object? Value, strin
 public sealed record TemplateParseResult(InvoiceData Invoice, IReadOnlyList<FieldResult> Fields)
 {
     public IEnumerable<FieldResult> Errors => Fields.Where(f => f.Error is not null);
+
+    /// <summary>Errors in the fields an invoice needs to count as parsed.</summary>
+    public int RequiredMissing => Errors.Count(e => TemplateEngine.RequiredFields.Contains(e.Field));
+}
+
+/// <summary>The template chosen for a document, its result, and every template that matched (best first).</summary>
+public sealed record TemplateAttempt(ParsingTemplate Template, TemplateParseResult Result, IReadOnlyList<ParsingTemplate> Candidates)
+{
+    public int RequiredMissing => Result.RequiredMissing;
+
+    /// <summary>Lower is better: a missing required field weighs more than a missing invoice number.</summary>
+    internal int Score => RequiredMissing * 2 + (string.IsNullOrWhiteSpace(Result.Invoice.InvoiceNumber) ? 1 : 0);
 }
 
 /// <summary>Applies <see cref="ParsingTemplate"/>s to text. Pure and deterministic: no I/O, no AI.</summary>
@@ -19,8 +31,11 @@ public static class TemplateEngine
 
     private const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.Multiline | RegexOptions.CultureInvariant;
 
-    /// <summary>The fields an invoice needs to count as parsed.</summary>
-    public static readonly string[] RequiredFields = [nameof(InvoiceData.InvoiceNumber), nameof(InvoiceData.InvoiceDate), nameof(InvoiceData.GrossAmount)];
+    /// <summary>
+    /// The fields an invoice needs to count as parsed. The invoice number is not one of them: small receipts
+    /// (Kleinbetragsrechnungen) and some payment receipts carry none. A template still reads it when there is one.
+    /// </summary>
+    public static readonly string[] RequiredFields = [nameof(InvoiceData.InvoiceDate), nameof(InvoiceData.GrossAmount)];
 
     public static bool Matches(ParsingTemplate template, string text, string? sender)
     {
@@ -41,20 +56,49 @@ public static class TemplateEngine
 
     /// <summary>The best matching template: most anchors wins, so a specific layout beats a generic vendor template.</summary>
     public static ParsingTemplate? FindTemplate(IEnumerable<ParsingTemplate> templates, string text, string? sender) =>
+        FindTemplates(templates, text, sender).FirstOrDefault();
+
+    /// <summary>All matching templates, best first (most anchors, then highest version).</summary>
+    public static IReadOnlyList<ParsingTemplate> FindTemplates(IEnumerable<ParsingTemplate> templates, string text, string? sender) =>
         templates
             .Where(t => Matches(t, text, sender))
             .OrderByDescending(t => t.Match.RequiredText.Count + t.Match.SenderDomains.Count)
             .ThenByDescending(t => t.Version)
-            .FirstOrDefault();
+            .ToList();
+
+    /// <summary>
+    /// Runs the matching templates best first and returns the first one that reads every required field and the
+    /// invoice number. Anchors often identify only the vendor (a footer, a VAT id) and not its layout, so the
+    /// best-ranked template is not always the one that fits. Otherwise the one with the fewest missing required
+    /// fields wins, then the one with an invoice number, then the better rank. Null when no template matches.
+    /// </summary>
+    public static TemplateAttempt? ParseBest(IEnumerable<ParsingTemplate> templates, string text, string? sender)
+    {
+        var candidates = FindTemplates(templates, text, sender);
+        TemplateAttempt? best = null;
+        foreach (var template in candidates)
+        {
+            var attempt = new TemplateAttempt(template, Parse(template, text), candidates);
+            if (attempt.Score == 0)
+                return attempt;
+            if (best is null || attempt.Score < best.Score)
+                best = attempt;
+        }
+        return best;
+    }
 
     public static TemplateParseResult Parse(ParsingTemplate template, string text)
     {
         var results = template.Fields.All.Select(f => ParseField(f.Name, f.Rule, text)).ToList();
+        // A vendor rule that misses falls back to the template's vendor name; that is no error.
+        var vendorIndex = results.FindIndex(r => r.Field == nameof(TemplateFields.VendorName));
+        if (results[vendorIndex].Error is not null)
+            results[vendorIndex] = results[vendorIndex] with { Error = null };
         object? V(string name) => results.First(r => r.Field == name).Value;
 
         var invoice = new InvoiceData
         {
-            VendorName = template.VendorName,
+            VendorName = V(nameof(InvoiceData.VendorName)) as string is { Length: > 0 } vendor ? vendor : template.VendorName,
             InvoiceNumber = V(nameof(InvoiceData.InvoiceNumber)) as string,
             InvoiceDate = V(nameof(InvoiceData.InvoiceDate)) as DateOnly?,
             DueDate = V(nameof(InvoiceData.DueDate)) as DateOnly?,
