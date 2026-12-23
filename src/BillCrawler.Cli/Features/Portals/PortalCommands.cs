@@ -50,7 +50,19 @@ public sealed class RecordPortalCommand : ICliCommand
     public Command Create(IServiceProvider services)
     {
         var name = new Argument<string>("name") { Description = "Portal name as shown by `portals list`, or any name together with --url." };
-        var url = new Option<Uri?>("--url") { Description = "Start page (default: the portal's invoice page)." };
+        // System.CommandLine has no built-in Uri parser
+        var url = new Option<Uri?>("--url")
+        {
+            Description = "Start page (default: the portal's invoice page).",
+            CustomParser = result =>
+            {
+                var text = result.Tokens.Single().Value;
+                if (Uri.TryCreate(text, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))
+                    return uri;
+                result.AddError($"'{text}' is not an absolute http(s) URL.");
+                return null;
+            },
+        };
         var command = new Command("record",
             "Open a visible browser and record all requests to a HAR file until the window is closed. "
             + "Log in and open the invoices; the login is kept for `portals run`.") { name, url };
