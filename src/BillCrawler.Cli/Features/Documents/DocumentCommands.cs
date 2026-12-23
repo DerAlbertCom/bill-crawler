@@ -7,6 +7,7 @@ using Invoice = BillCrawler.Core.Features.Documents.MarkInvoice.MarkInvoice;
 using List = BillCrawler.Core.Features.Documents.ListDocuments.ListDocuments;
 using NotInvoice = BillCrawler.Core.Features.Documents.MarkNotInvoice.MarkNotInvoice;
 using Process = BillCrawler.Core.Features.Documents.ProcessDocuments.ProcessDocuments;
+using ShowText = BillCrawler.Core.Features.Documents.ShowText.ShowText;
 
 namespace BillCrawler.Cli.Features.Documents;
 
@@ -45,6 +46,28 @@ public sealed class ImportDocumentCommand : ICliCommand
             var doc = await services.GetRequiredService<Import.Handler>().HandleAsync(
                 new Import.Command(info.Name, Import.ContentTypeFor(info.Name), await File.ReadAllBytesAsync(info.FullName, ct), parse.GetValue(sender)), ct);
             Console.WriteLine($"Imported as {doc.Id}");
+            return 0;
+        });
+        return command;
+    }
+}
+
+public sealed class ShowTextCommand : ICliCommand
+{
+    public IReadOnlyList<string> Group => ["documents"];
+
+    public Command Create(IServiceProvider services)
+    {
+        var id = new Argument<string>("document-id") { Description = "The document, as shown by `documents list`." };
+        var command = new Command("text", "Print a document's text as templates see it (for writing or debugging templates).") { id };
+        command.SetAction(async (parse, ct) =>
+        {
+            var text = await services.GetRequiredService<ShowText.Handler>().HandleAsync(new ShowText.Query(parse.GetValue(id)!), ct);
+            if (text.NeedsOcr)
+                Console.Error.WriteLine("Document has no text layer.");
+            if (text.EmbeddedInvoiceXml is not null)
+                Console.Error.WriteLine("Document contains e-invoice XML; it is read without templates.");
+            Console.WriteLine(text.Text);
             return 0;
         });
         return command;

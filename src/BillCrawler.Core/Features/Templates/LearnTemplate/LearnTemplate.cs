@@ -160,6 +160,13 @@ public static class LearnTemplate
             var want = ExpectedValue(expected, field.Field);
             if (want is null)
                 continue;
+            if (field.Field == nameof(TemplateFields.VendorName))
+            {
+                // Optional, and the AI may write the full legal name where the text shortens it ("Sky Deutschland Fern...").
+                if (template.Fields.VendorName is not null && !SameVendor(field.Raw, want))
+                    problems.Add($"fields.vendorName produced \"{field.Raw}\", expected \"{want}\" or a part of it.");
+                continue;
+            }
             if (field.Error is not null)
             {
                 problems.Add($"fields.{Camel(field.Field)}: {field.Error} (expected \"{want}\").");
@@ -174,6 +181,7 @@ public static class LearnTemplate
 
     private static string? ExpectedValue(LearnTemplatePrompt.ExtractedInvoice e, string field) => field switch
     {
+        nameof(InvoiceData.VendorName) => e.VendorName,
         nameof(InvoiceData.InvoiceNumber) => e.InvoiceNumber,
         nameof(InvoiceData.InvoiceDate) => e.InvoiceDate,
         nameof(InvoiceData.DueDate) => e.DueDate,
@@ -192,6 +200,16 @@ public static class LearnTemplate
         string s => Squash(s) == Squash(expected),
         _ => false,
     };
+
+    /// <summary>The same vendor when one name contains the other, ignoring case, spaces and a trailing ellipsis.</summary>
+    private static bool SameVendor(string? actual, string expected)
+    {
+        if (string.IsNullOrWhiteSpace(actual))
+            return false;
+        var a = Squash(actual).TrimEnd('.', '…');
+        var e = Squash(expected).TrimEnd('.', '…');
+        return a.Length > 0 && e.Length > 0 && (a.Contains(e) || e.Contains(a));
+    }
 
     private static string Squash(string s) => new string(s.Where(c => !char.IsWhiteSpace(c)).ToArray()).ToUpperInvariant();
 
