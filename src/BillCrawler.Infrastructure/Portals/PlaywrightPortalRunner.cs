@@ -6,7 +6,11 @@ using Microsoft.Playwright;
 
 namespace BillCrawler.Infrastructure.Portals;
 
-public sealed record PortalCredentials(string Username, string Password);
+public sealed record PortalCredentials(string Username, string Password)
+{
+    /// <summary>True when nobody sees the browser, so a login step only a person can do (a captcha) cannot happen.</summary>
+    public bool Headless { get; init; }
+}
 
 /// <summary>A file a portal crawler downloaded.</summary>
 /// <param name="Mail">The stored mail the invoice belongs to, when the crawler knows it (e.g. it followed that mail's
@@ -30,6 +34,13 @@ public interface IPortalCrawler
 
     /// <summary>False for a portal whose invoices open without an account (links in the vendor's mails).</summary>
     bool NeedsLogin => true;
+
+    /// <summary>
+    /// False when the vendor's mails never announce single invoices (e.g. Tesla: subscription confirmations, export
+    /// mails): a download without <see cref="PortalDownload.Mail"/> is then always stored as its own portal item instead
+    /// of being filed under a mail of the vendor near its date.
+    /// </summary>
+    bool FilesUnderVendorMails => true;
 
     /// <summary>
     /// For a portal without login: downloads the invoices linked in these stored mails (all from <see cref="VendorDomain"/>).
@@ -61,11 +72,11 @@ public sealed class PlaywrightPortalRunner(
     public async Task<int> RunAsync(string name, DateTimeOffset since, bool headless, CancellationToken ct)
     {
         var crawler = Find(name);
-        var credentials = RequiredCredentials(crawler);
+        var credentials = RequiredCredentials(crawler) with { Headless = headless };
 
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright, headless);
-        await using var context = await browser.NewContextAsync(ContextOptions(crawler.Name));
+        await using var context = await browser.NewContextAsync(ContextOptions(browser, crawler.Name));
         var page = await context.NewPageAsync();
 
         var saved = 0;
@@ -107,7 +118,7 @@ public sealed class PlaywrightPortalRunner(
         {
             try
             {
-                await using var context = await browser.NewContextAsync(ContextOptions(crawler.Name));
+                await using var context = await browser.NewContextAsync(ContextOptions(browser, crawler.Name));
                 var page = await context.NewPageAsync();
                 await foreach (var download in crawler.DownloadForMailsAsync(page, vendorMails, ct))
                 {
@@ -129,11 +140,11 @@ public sealed class PlaywrightPortalRunner(
         var crawler = Find(name);
         if (!crawler.NeedsLogin)
             return;
-        var credentials = RequiredCredentials(crawler);
+        var credentials = RequiredCredentials(crawler) with { Headless = headless };
 
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright, headless);
-        await using var context = await browser.NewContextAsync(ContextOptions(crawler.Name));
+        await using var context = await browser.NewContextAsync(ContextOptions(browser, crawler.Name));
         var page = await context.NewPageAsync();
         await crawler.EnsureLoggedInAsync(page, credentials, ct);
         await SaveSessionAsync(context, crawler.Name);
@@ -177,7 +188,7 @@ public sealed class PlaywrightPortalRunner(
             return true;
         }
 
-        if (download.InvoiceDate is { } date)
+        if (crawler.FilesUnderVendorMails && download.InvoiceDate is { } date)
         {
             var nearby = await store.ListAsync(date - NotificationMailMatcher.Before, date + NotificationMailMatcher.After + TimeSpan.FromDays(1), ct).ToListAsync(ct);
             if (nearby.Any(d => d.Origin == origin))
@@ -214,7 +225,7 @@ public sealed class PlaywrightPortalRunner(
 
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright, headless: false);
-        var options = ContextOptions(portalName);
+        var options = ContextOptions(browser, portalName);
         // The page follows the window size; the default fixed 1280x720 viewport cuts off pages in a resized or tiled window
         options.ViewportSize = ViewportSize.NoViewport;
         options.RecordHarPath = harPath;
@@ -256,7 +267,17 @@ public sealed class PlaywrightPortalRunner(
     /// <summary>Launches Chromium; installs it first if this Playwright version's browser is missing.</summary>
     private async Task<IBrowser> LaunchAsync(IPlaywright playwright, bool headless)
     {
-        var options = new BrowserTypeLaunchOptions { Headless = headless };
+        var options = new BrowserTypeLaunchOptions
+        {
+            Headless = headless,
+            // The full Chromium in its new headless mode instead of the separate headless shell, which bot checks
+            // (Akamai on tesla.com) turn away with "Access Denied".
+            Channel = "chromium",
+            // Without the automation marks (navigator.webdriver, the "controlled by automated software" bar): with them
+            // bot checks such as Tesla's login captcha reject every answer.
+            IgnoreDefaultArgs = ["--enable-automation"],
+            Args = ["--disable-blink-features=AutomationControlled"],
+        };
         try
         {
             return await playwright.Chromium.LaunchAsync(options);
@@ -290,12 +311,28 @@ public sealed class PlaywrightPortalRunner(
         crawlers.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
         ?? throw new KeyNotFoundException($"Unknown portal '{name}'. Known: {string.Join(", ", Portals)}");
 
-    private BrowserNewContextOptions ContextOptions(string portal)
+    private BrowserNewContextOptions ContextOptions(IBrowser browser, string portal)
     {
-        var options = new BrowserNewContextOptions { AcceptDownloads = true, Locale = "de-DE", TimezoneId = "Europe/Berlin" };
+        var options = new BrowserNewContextOptions
+        {
+            AcceptDownloads = true, Locale = "de-DE", TimezoneId = "Europe/Berlin", UserAgent = UserAgent(browser.Version),
+        };
         if (File.Exists(SessionPath(portal)))
             options.StorageStatePath = SessionPath(portal);
         return options;
+    }
+
+    /// <summary>
+    /// The user agent of a desktop Chrome of this version. Headless Chromium says "HeadlessChrome", which bot checks
+    /// refuse; the visible one gets the same string, so a session from a login by hand still fits.
+    /// </summary>
+    public static string UserAgent(string browserVersion)
+    {
+        var major = browserVersion.Split('.')[0];
+        var platform = OperatingSystem.IsWindows() ? "Windows NT 10.0; Win64; x64"
+            : OperatingSystem.IsMacOS() ? "Macintosh; Intel Mac OS X 10_15_7"
+            : "X11; Linux x86_64";
+        return $"Mozilla/5.0 ({platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36";
     }
 
     private async Task SaveSessionAsync(IBrowserContext context, string portal)
