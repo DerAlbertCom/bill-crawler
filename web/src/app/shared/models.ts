@@ -68,6 +68,8 @@ export interface LearnResult {
 
 /** Reads the title of an RFC 7807 problem response, falling back to the HTTP message. */
 export function errorMessage(error: unknown): string {
-  const e = error as { error?: { title?: string; detail?: string }; message?: string };
+  const e = error as { status?: number; error?: { title?: string; detail?: string }; message?: string };
+  if (e?.status === 0) return 'The API is not reachable. Is BillCrawler.Api running (dotnet run --project src/BillCrawler.Api)?';
+  if (e?.status === 504) return 'The API did not answer in time (proxy timeout).';
   return e?.error?.title ?? e?.error?.detail ?? e?.message ?? 'Unknown error';
 }
