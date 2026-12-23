@@ -41,5 +41,5 @@ public static class ListDocuments
         }
     }
 
-    public static string GroupIdOf(SourceInfo source) => $"{source.SourceType}:{source.SourceId}";
+    public static string GroupIdOf(SourceInfo source) => SourceInfo.GroupIdOf(source);
 }

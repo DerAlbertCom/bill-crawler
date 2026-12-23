@@ -40,6 +40,51 @@ export interface DocumentItem {
   /** The not-an-invoice rule that set NotInvoice. */
   ruleId: string | null;
   mark: UserMark | null;
+  /** The mailbox folder the mail was in when last fetched. */
+  folder?: string | null;
+}
+
+/** All files of one source item (a mail and its attachments), counted as one invoice. Grouped by the API. */
+export interface DocumentGroup {
+  id: string;
+  /** Viewing order: the invoice first, the mail body last. */
+  documents: DocumentItem[];
+  /** The best status of its files: one parsed file makes the whole mail parsed. */
+  status: ProcessingStatus;
+  sender: string | null;
+  subject: string | null;
+  sourceType: string;
+  receivedAt: string | null;
+  invoice: InvoiceData | null;
+  /** The rule that marked the mail as not an invoice, if a rule did. */
+  ruleId: string | null;
+  mark: UserMark | null;
+  /** The mailbox folder the mail was in when last fetched; null for older mails until a fetch passes them again. */
+  folder: string | null;
+}
+
+export interface DocumentSearch {
+  q?: string | null;
+  /** Null: everything except NotInvoice. */
+  status?: ProcessingStatus | null;
+  /** ISO instants: received on or after / before. */
+  from?: string | null;
+  before?: string | null;
+  source?: string | null;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface DocumentSearchResult {
+  items: DocumentGroup[];
+  /** Matching mails over all pages. */
+  total: number;
+  page: number;
+  pageSize: number;
+  /** Matches per status, ignoring the status filter. */
+  statusCounts: { status: ProcessingStatus; count: number }[];
+  /** Gross sum of the matching invoices per currency. */
+  totals: { currency: string; gross: number }[];
 }
 
 /** All set conditions must match; the domain includes its subdomains. */
@@ -81,11 +126,30 @@ export interface ParsingTemplate {
   fields: Record<string, FieldRule | null>;
 }
 
-export interface FetchResult {
+/** The background mail fetch, as GET /api/mail/fetch/job reports it. */
+export interface MailFetchJob {
+  state: 'Running' | 'Completed' | 'Cancelled' | 'Failed';
+  phase: 'fetching' | 'processing';
+  newMailOnly: boolean;
+  since: string | null;
+  startedAt: string;
+  finishedAt: string | null;
   scanned: number;
-  candidates: number;
   saved: number;
   alreadyStored: number;
+  /** How far the scan has come (mails are scanned oldest first). */
+  scannedThrough: string | null;
+  /** 0–1, estimated from the time span scanned. */
+  progress: number;
+  error: string | null;
+  /** Mails left out because they are in Deleted Items, Junk or another skipped folder. */
+  skippedInFolders: number;
+}
+
+/** Every mail received before `scannedThrough` has been looked at; new mail is fetched from there. */
+export interface MailFetchState {
+  scannedThrough: string;
+  updatedAt: string;
 }
 
 export interface LearnResult {

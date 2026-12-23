@@ -52,6 +52,28 @@ public sealed class FileSystemDocumentStore(IOptions<StorageOptions> options) : 
         return result;
     }
 
+    public async Task<SourceInfo?> GetSourceAsync(SourceInfo source, CancellationToken ct = default) =>
+        (await ReadMetaAsync(FolderFor(source), ct))?.Source;
+
+    public async Task UpdateSourceAsync(SourceInfo source, CancellationToken ct = default)
+    {
+        var folder = FolderFor(source);
+        var meta = await ReadMetaAsync(folder, ct) ?? throw new KeyNotFoundException($"{source.SourceType} {source.SourceId} is not stored.");
+        var path = Path.Combine(folder, "meta.json");
+        var temp = path + ".tmp";
+        await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(meta with { Source = source }, Json), ct);
+        File.Move(temp, path, overwrite: true);
+    }
+
+    private static async Task<FolderMeta?> ReadMetaAsync(string folder, CancellationToken ct)
+    {
+        var metaPath = Path.Combine(folder, "meta.json");
+        if (!File.Exists(metaPath))
+            return null;
+        await using var stream = File.OpenRead(metaPath);
+        return await JsonSerializer.DeserializeAsync<FolderMeta>(stream, Json, ct);
+    }
+
     public async IAsyncEnumerable<CollectedDocument> ListAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
     {
         if (!Directory.Exists(DocumentsRoot))
@@ -62,6 +84,47 @@ public sealed class FileSystemDocumentStore(IOptions<StorageOptions> options) : 
             ct.ThrowIfCancellationRequested();
             foreach (var doc in await ReadFolderAsync(Path.GetDirectoryName(metaPath)!, ct))
                 yield return doc;
+        }
+    }
+
+    /// <summary>Reads only the <c>{yyyy}/{MM}</c> folders that overlap the range (folders use the UTC receive date).</summary>
+    public async IAsyncEnumerable<CollectedDocument> ListAsync(DateTimeOffset? receivedFrom, DateTimeOffset? receivedBefore,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        if (!Directory.Exists(DocumentsRoot))
+            yield break;
+
+        foreach (var monthFolder in MonthFolders(receivedFrom, receivedBefore))
+        {
+            foreach (var folder in Directory.EnumerateDirectories(monthFolder).Order())
+            {
+                ct.ThrowIfCancellationRequested();
+                foreach (var doc in await ReadFolderAsync(folder, ct))
+                {
+                    if (IDocumentStore.IsReceivedIn(doc.Source, receivedFrom, receivedBefore))
+                        yield return doc;
+                }
+            }
+        }
+    }
+
+    private IEnumerable<string> MonthFolders(DateTimeOffset? from, DateTimeOffset? before)
+    {
+        var firstMonth = from is { } f ? new DateOnly(f.UtcDateTime.Year, f.UtcDateTime.Month, 1) : DateOnly.MinValue;
+        var lastMonth = before is { } b ? DateOnly.FromDateTime(b.UtcDateTime) : DateOnly.MaxValue;
+
+        foreach (var yearFolder in Directory.EnumerateDirectories(DocumentsRoot).Order())
+        {
+            if (!int.TryParse(Path.GetFileName(yearFolder), out var year))
+                continue;
+            foreach (var monthFolder in Directory.EnumerateDirectories(yearFolder).Order())
+            {
+                if (!int.TryParse(Path.GetFileName(monthFolder), out var month) || month is < 1 or > 12)
+                    continue;
+                var start = new DateOnly(year, month, 1);
+                if (start >= firstMonth && start <= lastMonth)
+                    yield return monthFolder;
+            }
         }
     }
 

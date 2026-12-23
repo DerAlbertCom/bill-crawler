@@ -1,6 +1,17 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { DocumentItem, FetchResult, LearnResult, MarkNotInvoiceResult, NotInvoiceRule, ProcessingStatus, RuleConditions } from '../../shared/models';
+import {
+  DocumentItem,
+  DocumentSearch,
+  DocumentSearchResult,
+  LearnResult,
+  MailFetchJob,
+  MailFetchState,
+  MarkNotInvoiceResult,
+  NotInvoiceRule,
+  ProcessingStatus,
+  RuleConditions,
+} from '../../shared/models';
 
 @Injectable({ providedIn: 'root' })
 export class DocumentsApi {
@@ -11,12 +22,36 @@ export class DocumentsApi {
     return this.http.get<DocumentItem[]>('/api/documents', { params });
   }
 
+  /** One row per mail, filtered and paged on the server. */
+  search(search: DocumentSearch) {
+    let params = new HttpParams();
+    for (const [key, value] of Object.entries(search)) {
+      if (value != null && value !== '') params = params.set(key, String(value));
+    }
+    return this.http.get<DocumentSearchResult>('/api/documents/search', { params });
+  }
+
   fileUrl(id: string) {
     return `/api/documents/file/${id.split('/').map(encodeURIComponent).join('/')}`;
   }
 
-  fetchMail() {
-    return this.http.post<FetchResult>('/api/mail/fetch', {});
+  /** Starts the background fetch. Without `since`: new mail since the last fetch; with `since` (ISO instant): from then on. 409 while one runs. */
+  startFetch(since?: string | null) {
+    return this.http.post<MailFetchJob>('/api/mail/fetch/job', { since: since ?? null });
+  }
+
+  /** The current or last background fetch; null when none ran since the API started. */
+  fetchJob() {
+    return this.http.get<MailFetchJob | null>('/api/mail/fetch/job');
+  }
+
+  cancelFetch() {
+    return this.http.post<MailFetchJob | null>('/api/mail/fetch/job/cancel', {});
+  }
+
+  /** How far new mail has been fetched; null before the first fetch. */
+  fetchState() {
+    return this.http.get<MailFetchState | null>('/api/mail/fetch/state');
   }
 
   process(reprocess = false) {

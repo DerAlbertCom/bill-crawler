@@ -21,6 +21,8 @@ public static class InfrastructureModule
         services.AddSingleton<IDocumentStore, FileSystemDocumentStore>();
         services.AddSingleton<ITemplateStore, FileSystemTemplateStore>();
         services.AddSingleton<INotInvoiceRuleStore, FileSystemNotInvoiceRuleStore>();
+        services.AddSingleton<IMailFetchStateStore, FileSystemMailFetchStateStore>();
+        services.AddSingleton<IMailFetchLock, FileSystemMailFetchLock>();
         services.AddSingleton<ITextExtractor, PdfHtmlTextExtractor>();
 
         services.Configure<GraphMailOptions>(configuration.GetSection(GraphMailOptions.SectionName));

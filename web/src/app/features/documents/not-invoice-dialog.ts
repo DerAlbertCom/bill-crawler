@@ -1,6 +1,5 @@
 import { Component, ElementRef, effect, input, linkedSignal, output, viewChild } from '@angular/core';
-import { RuleConditions } from '../../shared/models';
-import { DocumentGroup } from './document-groups';
+import { DocumentGroup, RuleConditions } from '../../shared/models';
 
 type Scope = 'mail' | 'sender' | 'domain';
 

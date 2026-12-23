@@ -1,0 +1,159 @@
+using BillCrawler.Core.Features.Mail;
+using Fetch = BillCrawler.Core.Features.Mail.FetchInvoices.FetchInvoices;
+using Process = BillCrawler.Core.Features.Documents.ProcessDocuments.ProcessDocuments;
+
+namespace BillCrawler.Api.Features.Mail;
+
+public enum MailFetchJobState
+{
+    Running,
+    Completed,
+    Cancelled,
+    Failed,
+}
+
+/// <summary>Where the background fetch stands. The browser polls it.</summary>
+/// <param name="Since">Where the run started; mails are scanned oldest first from here.</param>
+/// <param name="ScannedThrough">Received time of the last mail looked at: how far the run has come.</param>
+/// <param name="Progress">0–1, the share of the time span from <paramref name="Since"/> to the start of the run that is scanned. Mail is not spread evenly, so it is an estimate.</param>
+/// <param name="Phase"><c>fetching</c> or <c>processing</c>.</param>
+public sealed record MailFetchJobStatus(
+    MailFetchJobState State,
+    string Phase,
+    bool NewMailOnly,
+    DateTimeOffset? Since,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? FinishedAt,
+    int Scanned,
+    int Saved,
+    int AlreadyStored,
+    DateTimeOffset? ScannedThrough,
+    double Progress,
+    string? Error,
+    int SkippedInFolders = 0);
+
+/// <summary>
+/// Runs a mail fetch in the background, batch after batch until the mailbox is scanned through, then processes the
+/// new documents. One run per mailbox at a time, also across processes (<see cref="IMailFetchLock"/>, so a CLI fetch
+/// blocks it too). It keeps going when the browser goes away and stops with the host.
+/// </summary>
+public sealed class MailFetchJob(
+    IServiceProvider services,
+    IMailFetchLock fetchLock,
+    IHostApplicationLifetime lifetime,
+    TimeProvider time,
+    ILogger<MailFetchJob> logger)
+{
+    private const int BatchSize = 500;
+
+    private readonly Lock _lock = new();
+    private MailFetchJobStatus? _status;
+    private CancellationTokenSource? _cancel;
+
+    public MailFetchJobStatus? Status
+    {
+        get { lock (_lock) return _status; }
+    }
+
+    /// <summary>Starts a run; throws <see cref="MailFetchRunningException"/> while one is running here or in the CLI.</summary>
+    /// <param name="since">Null: new mail since the last fetch.</param>
+    public MailFetchJobStatus Start(DateTimeOffset? since)
+    {
+        lock (_lock)
+        {
+            if (_status is { State: MailFetchJobState.Running })
+                throw new MailFetchRunningException();
+            var held = fetchLock.TryAcquire() ?? throw new MailFetchRunningException();
+            _cancel?.Dispose();
+            _cancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
+            _status = new MailFetchJobStatus(MailFetchJobState.Running, "fetching", since is null, since, time.GetUtcNow(), null, 0, 0, 0, null, 0, null);
+            var ct = _cancel.Token;
+            _ = Task.Run(async () =>
+            {
+                using (held)
+                    await RunAsync(since, ct);
+            }, CancellationToken.None);
+            return _status;
+        }
+    }
+
+    public MailFetchJobStatus? Cancel()
+    {
+        lock (_lock)
+        {
+            _cancel?.Cancel();
+            return _status;
+        }
+    }
+
+    private async Task RunAsync(DateTimeOffset? since, CancellationToken ct)
+    {
+        var fetch = services.GetRequiredService<Fetch.Handler>();
+        int scanned = 0, saved = 0, known = 0, skipped = 0;
+        try
+        {
+            var from = since;
+            for (;;)
+            {
+                var progress = new SyncProgress<Fetch.Progress>(p =>
+                {
+                    Update(s => s with
+                    {
+                        Scanned = scanned + p.Scanned,
+                        Saved = saved + p.Saved,
+                        AlreadyStored = known + p.AlreadyStored,
+                        SkippedInFolders = skipped + p.SkippedInFolders,
+                        ScannedThrough = p.ScannedThrough ?? s.ScannedThrough,
+                        Progress = Estimate(s, p.ScannedThrough),
+                    });
+                });
+                var result = await fetch.HandleAsync(new Fetch.Command(from, BatchSize), progress, ct);
+                scanned += result.Scanned;
+                saved += result.Saved;
+                known += result.AlreadyStored;
+                skipped += result.SkippedInFolders;
+                // The first batch of "new mail" tells where it started.
+                Update(s => s with { Since = s.Since ?? result.Since });
+                if (!result.More || result.ScannedThrough is null)
+                    break;
+                from = result.ScannedThrough;
+            }
+
+            Update(s => s with { Phase = "processing", Progress = 1 });
+            await services.GetRequiredService<Process.Handler>().HandleAsync(new Process.Command(), ct);
+            Finish(MailFetchJobState.Completed, null);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            Finish(MailFetchJobState.Cancelled, null);
+        }
+        catch (Exception e)
+        {
+            logger.LogError(e, "Mail fetch failed");
+            Finish(MailFetchJobState.Failed, e.Message);
+        }
+    }
+
+    private void Finish(MailFetchJobState state, string? error) =>
+        Update(s => s with { State = state, FinishedAt = time.GetUtcNow(), Error = error });
+
+    private void Update(Func<MailFetchJobStatus, MailFetchJobStatus> change)
+    {
+        lock (_lock)
+            _status = change(_status!);
+    }
+
+    private static double Estimate(MailFetchJobStatus s, DateTimeOffset? through)
+    {
+        if (s.Since is not { } since || through is not { } t)
+            return s.Progress;
+        var span = (s.StartedAt - since).TotalSeconds;
+        return span <= 0 ? s.Progress : Math.Clamp((t - since).TotalSeconds / span, 0, 0.99);
+    }
+
+    /// <summary>Reports on the calling thread (unlike <see cref="Progress{T}"/>), so the figures are never behind.</summary>
+    private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+}

@@ -8,9 +8,10 @@ src/
     Features/
       Mail/                    MailContracts.cs (ports IMailboxClient, IMailboxLogin)
         Login/                 Login.Handler
-        FetchInvoices/         FetchInvoices.Command / Result / Handler / InvoiceMailRules
+        FetchInvoices/         FetchInvoices.Command / Result / Handler / InvoiceMailRules (resumable, see below)
       Documents/
         ListDocuments/  ImportDocument/  ProcessDocuments/
+        SearchDocuments/       one row per mail, filters, server-side paging (web UI)
         MarkNotInvoice/  MarkInvoice/  user decisions, MarkNotInvoice can save a rule
       Rules/
         ListRules/  DeleteRule/
@@ -74,6 +75,29 @@ Rules:
    ZUGFeRD / XRechnung always counts as an invoice. The user's own decision (`mark` in the result: `NotInvoice` or
    `Invoice`) is kept across reprocessing and wins over rules. Deleting a rule resets the files it marked to `New`.
 
+5. **Fetching mail.** Mails are scanned oldest first. `{data}/state/mail-fetch.{mailbox}.json` keeps the point up to which the
+   mailbox has been scanned without a gap; "fetch new mail" continues from there (the first time
+   `Mail:DefaultLookbackDays` back). A fetch with a start date also collects older mail; it moves the mark only when
+   it starts inside the already scanned range, so no gap is hidden. A run stops after `MaxMessages` with `more: true`
+   and `scannedThrough`; the CLI prints how to continue.
+   Progress is saved every 50 mails, so a cancelled run does not start over.
+   Mails in `Mail:SkipFolders` (Graph well-known names, default `deleteditems` and `junkemail`) are not collected;
+   Sent Items and drafts never are. Each stored mail records its folder's display name (`source.folder` in
+   `meta.json`); when a fetch passes a mail that is already stored, it fills in or updates the folder.
+   In the API a fetch is a background job (`MailFetchJob`, `POST /api/mail/fetch/job`, `GET` for status, `…/cancel`):
+   it runs the batches until done, then processes, and the web UI polls it for a progress bar and a time estimate.
+   Only one fetch per mailbox runs at a time, across CLI and API: both take `{data}/state/mail-fetch.{mailbox}.lock`
+   (an OS file lock, dropped when the process ends); a second start gets 409.
+
+## Web UI
+
+- **Last 30 days** (`/documents`): the mails received in the last 30 days, with fetch, process and import actions.
+- **Search** (`/documents/search`): all documents; words, status, received date range and source, kept in the URL.
+
+Both pages call `GET /api/documents/search`, which groups files per mail, filters, and returns one page plus the
+status counts and gross totals of all matches. The file store reads only the month folders inside a date range;
+a text search reads all `meta.json`/`result.json` files on each request.
+
 AI-written regexes run with a 1 s timeout. Invoice XML is parsed with DTDs prohibited.
 
 ## Data layout
@@ -89,6 +113,8 @@ AI-written regexes run with a 1 s timeout. Invoice XML is parsed with DTDs prohi
   templates/{template-id}.json
   rules/not-invoice.json       not-an-invoice rules
   auth/graph-auth-record.json  Office 365 account record (tokens are in the MSAL cache)
+  state/mail-fetch.{mailbox}.json   how far the mailbox has been scanned ("scannedThrough")
+  state/mail-fetch.{mailbox}.lock   held while a fetch of that mailbox runs
 ```
 
 ## Open points
@@ -97,4 +123,5 @@ AI-written regexes run with a 1 s timeout. Invoice XML is parsed with DTDs prohi
 - First portal crawlers (`IPortalCrawler` implementations).
 - Links in mail bodies ("download your invoice") → follow them with Playwright.
 - Rendering mails and web pages to archive PDFs.
-- A database instead of the JSON files once querying gets heavier.
+- A database (e.g. SQLite) as an index instead of reading all JSON files per search, once there are tens of
+  thousands of documents.

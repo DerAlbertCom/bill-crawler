@@ -1,0 +1,56 @@
+<header class="toolbar">
+  <div>
+    <h2>Last 30 days</h2>
+    <p class="muted">
+      @if (fetchState(); as s) {
+        New mail is fetched from {{ s.scannedThrough | date: 'dd.MM.yyyy HH:mm' }} on.
+      } @else {
+        Mail has not been fetched yet.
+      }
+      Older documents: <a routerLink="/documents/search">search all documents</a>.
+    </p>
+  </div>
+  <div class="actions">
+    <button (click)="fetchNew()" [disabled]="fetch.running()">Fetch new mail</button>
+    <button (click)="actions.process(false)" [disabled]="actions.busy() || fetch.running()">Process new</button>
+    <button (click)="actions.process(true)" [disabled]="actions.busy() || fetch.running()" class="secondary">Reprocess all</button>
+    <label class="button secondary" [class.disabled]="actions.busy()">
+      Import files
+      <input type="file" multiple accept=".pdf,.xml,.html,.htm,.png,.jpg,.jpeg,.tif,.tiff" (change)="import($event)" hidden />
+    </label>
+  </div>
+</header>
+
+<form class="actions fetch-older" (submit)="$event.preventDefault(); fetchOlder()">
+  <label for="fetch-from" class="muted">Also collect older mail, received since</label>
+  <input id="fetch-from" type="date" [value]="fetchFrom()" (input)="fetchFrom.set(value($event))" [disabled]="fetch.running()" />
+  <button type="submit" class="secondary small" [disabled]="fetch.running() || !fetchFrom()">Fetch from this date</button>
+</form>
+
+<app-mail-fetch-panel />
+
+@if (actions.busy(); as label) {
+  <p class="notice">{{ label }}…</p>
+}
+@if (actions.message(); as m) {
+  <p class="notice" [class.error]="m.error">{{ m.text }}</p>
+}
+
+<nav class="filters">
+  <button class="chip" [class.active]="status() === null" (click)="filter(null)">All ({{ allCount() }})</button>
+  @for (s of statuses; track s) {
+    @if (counts().get(s); as n) {
+      <button class="chip" [class.active]="status() === s" [attr.data-status]="s" (click)="filter(s)">{{ s }} ({{ n }})</button>
+    }
+  }
+</nav>
+
+@if (result(); as r) {
+  <app-document-table
+    [groups]="r.items"
+    [totals]="r.totals"
+    totalLabel="Total of these invoices (all pages)"
+    emptyText="No documents in the last 30 days. Fetch mail or import files."
+  />
+  <app-pager [page]="r.page" [pageSize]="r.pageSize" [total]="r.total" [disabled]="!!actions.busy()" (pageChange)="goTo($event)" />
+}

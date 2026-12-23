@@ -13,12 +13,18 @@ public enum DocumentKind
 }
 
 /// <summary>Where a document came from (mailbox, web portal, provider API).</summary>
+/// <param name="Folder">The mailbox folder the mail was in when last seen (display name, e.g. "Posteingang").</param>
 public sealed record SourceInfo(
     string SourceType,
     string SourceId,
     string? Sender,
     string? Subject,
-    DateTimeOffset? ReceivedAt);
+    DateTimeOffset? ReceivedAt,
+    string? Folder = null)
+{
+    /// <summary>Same for all files of one source item (e.g. a mail with its attachments and body).</summary>
+    public static string GroupIdOf(SourceInfo source) => $"{source.SourceType}:{source.SourceId}";
+}
 
 /// <summary>A file a source has collected and the store has saved.</summary>
 public sealed record CollectedDocument(

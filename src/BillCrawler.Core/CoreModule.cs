@@ -2,6 +2,7 @@ using BillCrawler.Core.Features.Mail;
 using BillCrawler.Core.Shared.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace BillCrawler.Core;
 
@@ -15,6 +16,7 @@ public static class CoreModule
     {
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
         services.Configure<MailFetchOptions>(configuration.GetSection(MailFetchOptions.SectionName));
+        services.TryAddSingleton(TimeProvider.System);
 
         var handlers = typeof(CoreModule).Assembly.GetTypes()
             .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IHandler).IsAssignableFrom(t));

@@ -147,6 +147,9 @@ public class NotInvoiceTests
 
     private sealed class MemoryStore : IDocumentStore
     {
+        public Task<SourceInfo?> GetSourceAsync(SourceInfo source, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task UpdateSourceAsync(SourceInfo source, CancellationToken ct = default) => throw new NotSupportedException();
+
         public readonly List<CollectedDocument> Docs = [];
         public readonly Dictionary<string, ProcessingResult> Results = [];
 

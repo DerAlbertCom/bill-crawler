@@ -36,6 +36,11 @@ public sealed class GraphMailOptions
 
     /// <summary>Mailbox address to read. Empty in delegated mode means the signed-in user's own mailbox; a shared mailbox needs Mail.Read.Shared.</summary>
     public string? Mailbox { get; set; }
+
+    /// <summary>File-name-safe key of the mailbox read, for per-mailbox state and locks.</summary>
+    public string MailboxKey => string.IsNullOrWhiteSpace(Mailbox)
+        ? "me"
+        : new string(Mailbox.Trim().ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '@' ? c : '_').ToArray());
 }
 
 /// <summary>Office 365 mailbox access through Microsoft Graph.</summary>
@@ -43,6 +48,10 @@ public sealed class GraphMailboxClient(IOptions<GraphMailOptions> options, IOpti
 {
     private GraphServiceClient? _client;
     private string? _mailboxId;
+    private readonly Dictionary<string, string?> _folderNames = [];
+
+    /// <summary>System folders the fetch tells apart; their display names depend on the mailbox language.</summary>
+    private static readonly string[] WellKnownFolders = ["sentitems", "deleteditems", "junkemail", "drafts", "archive", "outbox", "inbox"];
 
     private GraphMailOptions Options => options.Value;
 
@@ -75,11 +84,26 @@ public sealed class GraphMailboxClient(IOptions<GraphMailOptions> options, IOpti
         var messages = mailbox.Messages;
         // /messages spans all folders, Sent Items included. Filtering on the folder server-side is not combinable
         // with the date filter and sort, so the folder is compared here.
-        var sentItems = await mailbox.MailFolders["sentitems"].GetAsync(r => r.QueryParameters.Select = ["id"], ct);
+        var wellKnown = new Dictionary<string, string>();
+        foreach (var name in WellKnownFolders)
+        {
+            try
+            {
+                if (await mailbox.MailFolders[name].GetAsync(r => r.QueryParameters.Select = ["id", "displayName"], ct) is { Id: { } id } folder)
+                {
+                    wellKnown[id] = name;
+                    _folderNames[id] = folder.DisplayName;
+                }
+            }
+            catch (Microsoft.Graph.Models.ODataErrors.ODataError)
+            {
+                // Not every mailbox has every folder (e.g. no archive).
+            }
+        }
         var page = await messages.GetAsync(r =>
         {
             r.QueryParameters.Filter = $"receivedDateTime ge {since.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}";
-            r.QueryParameters.Orderby = ["receivedDateTime desc"];
+            r.QueryParameters.Orderby = ["receivedDateTime asc"];
             r.QueryParameters.Select = ["id", "subject", "from", "receivedDateTime", "hasAttachments", "bodyPreview", "internetMessageId", "parentFolderId", "isDraft"];
             r.QueryParameters.Top = 50;
         }, ct);
@@ -87,13 +111,36 @@ public sealed class GraphMailboxClient(IOptions<GraphMailOptions> options, IOpti
         while (page?.Value is not null)
         {
             foreach (var m in page.Value)
+            {
+                var folderId = m.ParentFolderId;
+                var folderWellKnown = folderId is not null ? wellKnown.GetValueOrDefault(folderId) : null;
                 yield return new MailSummary(m.Id!, m.InternetMessageId, m.From?.EmailAddress?.Address, m.Subject, m.BodyPreview, m.ReceivedDateTime, m.HasAttachments == true,
-                    SentByMailbox: m.IsDraft == true || (sentItems?.Id is { } sentId && m.ParentFolderId == sentId));
+                    SentByMailbox: m.IsDraft == true || folderWellKnown == "sentitems",
+                    Folder: folderId is null ? null : await FolderNameAsync(mailbox, folderId, ct),
+                    WellKnownFolder: folderWellKnown);
+            }
 
             if (page.OdataNextLink is not { } next)
                 break;
             page = await messages.WithUrl(next).GetAsync(cancellationToken: ct);
         }
+    }
+
+    /// <summary>Display name of a folder, looked up once per folder.</summary>
+    private async Task<string?> FolderNameAsync(Microsoft.Graph.Users.Item.UserItemRequestBuilder mailbox, string folderId, CancellationToken ct)
+    {
+        if (_folderNames.TryGetValue(folderId, out var name))
+            return name;
+        try
+        {
+            name = (await mailbox.MailFolders[folderId].GetAsync(r => r.QueryParameters.Select = ["displayName"], ct))?.DisplayName;
+        }
+        catch (Microsoft.Graph.Models.ODataErrors.ODataError)
+        {
+            name = null;
+        }
+        _folderNames[folderId] = name;
+        return name;
     }
 
     public async Task<IReadOnlyList<MailAttachmentInfo>> ListAttachmentsAsync(string messageId, CancellationToken ct = default)

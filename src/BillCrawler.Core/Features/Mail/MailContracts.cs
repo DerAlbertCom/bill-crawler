@@ -9,11 +9,19 @@ public sealed class MailFetchOptions
     public List<string> Keywords { get; set; } =
         ["rechnung", "invoice", "beleg", "receipt", "quittung", "gutschrift", "abrechnung", "faktura", "xrechnung", "zugferd"];
 
-    /// <summary>How far back a fetch looks when no start date is given.</summary>
+    /// <summary>
+    /// Folders whose mails are not collected, as Graph well-known names: <c>deleteditems</c>, <c>junkemail</c>,
+    /// <c>archive</c>, … Mails already stored stay. Sent Items and drafts are always skipped.
+    /// </summary>
+    public List<string> SkipFolders { get; set; } = ["deleteditems", "junkemail"];
+
+    /// <summary>How far back the very first fetch looks. Later fetches continue where the last one stopped.</summary>
     public int DefaultLookbackDays { get; set; } = 90;
 }
 
 /// <param name="SentByMailbox">Written by the mailbox owner (sent or draft): an outgoing invoice, not one to collect.</param>
+/// <param name="Folder">Display name of the folder the mail is in (in the mailbox's language).</param>
+/// <param name="WellKnownFolder">Graph well-known name when the folder is a system folder (<c>deleteditems</c>, <c>junkemail</c>, …).</param>
 public sealed record MailSummary(
     string Id,
     string? InternetMessageId,
@@ -22,14 +30,20 @@ public sealed record MailSummary(
     string? Preview,
     DateTimeOffset? ReceivedAt,
     bool HasAttachments,
-    bool SentByMailbox = false);
+    bool SentByMailbox = false,
+    string? Folder = null,
+    string? WellKnownFolder = null);
 
 public sealed record MailAttachmentInfo(string Id, string Name, string ContentType, long Size, bool IsInline);
 
 /// <summary>Port: read access to one mailbox (Office 365 via Microsoft Graph in Infrastructure).</summary>
 public interface IMailboxClient
 {
-    /// <summary>Newest first, from all folders; <see cref="MailSummary.SentByMailbox"/> marks the mailbox's own mails.</summary>
+    /// <summary>
+    /// Mails received on or after <paramref name="since"/>, oldest first, from all folders;
+    /// <see cref="MailSummary.SentByMailbox"/> marks the mailbox's own mails. Oldest first lets a fetch that stops early
+    /// (limit, cancel, error) be continued without a gap.
+    /// </summary>
     IAsyncEnumerable<MailSummary> ListMessagesAsync(DateTimeOffset since, CancellationToken ct = default);
 
     /// <summary>File attachments without their content.</summary>
@@ -40,6 +54,28 @@ public interface IMailboxClient
     /// <summary>The body as HTML (plain-text bodies come back as they are).</summary>
     Task<string?> GetBodyAsync(string messageId, CancellationToken ct = default);
 }
+
+/// <summary>How far the mailbox has been scanned without a gap.</summary>
+/// <param name="ScannedThrough">Every mail received before this point has been looked at; new mail is fetched from here.</param>
+public sealed record MailFetchState(DateTimeOffset ScannedThrough, DateTimeOffset UpdatedAt);
+
+/// <summary>Port: keeps <see cref="MailFetchState"/> between runs, per mailbox (CLI and API share it).</summary>
+public interface IMailFetchStateStore
+{
+    Task<MailFetchState?> GetAsync(CancellationToken ct = default);
+
+    Task SaveAsync(MailFetchState state, CancellationToken ct = default);
+}
+
+/// <summary>Port: only one fetch per mailbox at a time, across processes (CLI and API).</summary>
+public interface IMailFetchLock
+{
+    /// <summary>The lock, held until disposed; null when another fetch of the same mailbox is running.</summary>
+    IDisposable? TryAcquire();
+}
+
+public sealed class MailFetchRunningException()
+    : InvalidOperationException("A mail fetch for this mailbox is already running (in the web UI or the CLI).");
 
 /// <summary>Port: interactive sign-in to the mailbox.</summary>
 public interface IMailboxLogin
