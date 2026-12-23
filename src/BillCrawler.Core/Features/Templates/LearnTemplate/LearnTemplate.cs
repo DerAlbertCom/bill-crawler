@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using BillCrawler.Core.Shared.Ai;
+using BillCrawler.Core.Shared.Classification;
 using BillCrawler.Core.Shared.EInvoices;
 using BillCrawler.Core.Shared.Storage;
 using BillCrawler.Core.Shared.Templates;
@@ -34,6 +35,7 @@ public static class LearnTemplate
     public sealed class Handler(
         IDocumentStore store,
         ITemplateStore templates,
+        ICollectRuleStore collectRules,
         ITextExtractor extractor,
         IAiClient ai,
         ILogger<Handler> logger) : IHandler
@@ -55,9 +57,14 @@ public static class LearnTemplate
             logger.LogInformation("{DocumentId}: learning a template with {Model} (from {Sender}, \"{Subject}\", {Length} characters, up to {MaxAttempts} attempts)",
                 doc.Id, ai.Description, doc.Source.Sender ?? "unknown sender", doc.Source.Subject, text.Text.Length, command.MaxAttempts);
 
+            // A collect rule that names the document type (a monthly overview: Statement) tells the AI what to expect.
+            var hint = command.Hint;
+            if (CollectRule.FindMatch(await collectRules.ListAsync(ct), doc.Source) is { DocumentType: { } expectedType })
+                hint = string.Join(" ", new[] { hint, $"The user collects these mails as {expectedType} documents." }.Where(h => !string.IsNullOrWhiteSpace(h)));
+
             var messages = new List<AiMessage>
             {
-                new(AiRole.User, LearnTemplatePrompt.FirstMessage(text.Text, doc.Source.Sender, doc.Source.Subject, command.Hint)),
+                new(AiRole.User, LearnTemplatePrompt.FirstMessage(text.Text, doc.Source.Sender, doc.Source.Subject, hint)),
             };
 
             IReadOnlyList<string> problems = [];
@@ -97,7 +104,7 @@ public static class LearnTemplate
                 }
                 else
                 {
-                    var template = ToTemplate(response.Template, doc);
+                    var template = ToTemplate(response.Template, DocumentTypeOf(response.DocumentType), doc);
                     problems = Verify(template, response.Invoice, text.Text, doc.Source.Sender);
                     if (problems.Count == 0)
                     {
@@ -132,10 +139,15 @@ public static class LearnTemplate
         internal static List<string> MissingRequired(LearnTemplatePrompt.ExtractedInvoice invoice) =>
             TemplateEngine.RequiredFields.Where(f => ExpectedValue(invoice, f) is null).Select(Camel).ToList();
 
-        private ParsingTemplate ToTemplate(LearnTemplatePrompt.TemplateDraft draft, CollectedDocument doc) => new()
+        /// <summary>Invoice stays null, so templates of plain invoices look as they did before document types.</summary>
+        internal static DocumentType? DocumentTypeOf(string? value) =>
+            Enum.TryParse<DocumentType>(value, ignoreCase: true, out var type) && type != DocumentType.Invoice ? type : null;
+
+        private ParsingTemplate ToTemplate(LearnTemplatePrompt.TemplateDraft draft, DocumentType? documentType, CollectedDocument doc) => new()
         {
             Id = draft.TemplateId,
             VendorName = draft.VendorName,
+            DocumentType = documentType,
             CreatedAt = DateTimeOffset.UtcNow,
             CreatedBy = "ai:" + ai.Description,
             LearnedFrom = doc.Id,

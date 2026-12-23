@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using BillCrawler.Core.Shared.Storage;
 
 namespace BillCrawler.Core.Shared.Templates;
 
@@ -22,6 +23,9 @@ public sealed class ParsingTemplate
 
     /// <summary>The document the template was learned from (store id), for review and regression tests.</summary>
     public string? LearnedFrom { get; set; }
+
+    /// <summary>What the documents of this layout are; null means <see cref="Storage.DocumentType.Invoice"/>.</summary>
+    public DocumentType? DocumentType { get; set; }
 
     public TemplateMatch Match { get; set; } = new();
 

@@ -9,13 +9,14 @@ namespace BillCrawler.Api.Features.Mail;
 /// </summary>
 public sealed class FetchInvoicesEndpoint : IEndpoint
 {
-    public sealed record StartRequest(DateTimeOffset? Since = null);
+    /// <param name="CollectRuleId">Only the mails from this collect rule's sender or domain (e.g. its older mails, with <paramref name="Since"/>).</param>
+    public sealed record StartRequest(DateTimeOffset? Since = null, string? CollectRuleId = null);
 
     public void Map(IEndpointRouteBuilder app)
     {
         // Without "since": new mail since the last fetch. With "since": also older mail from that date on.
         // 409 while a fetch of the same mailbox runs (here or in the CLI).
-        app.MapPost("/mail/fetch/job", (StartRequest? request, MailFetchJob job) => job.Start(request?.Since))
+        app.MapPost("/mail/fetch/job", (StartRequest? request, MailFetchJob job) => job.Start(request?.Since, request?.CollectRuleId))
             .WithName("StartMailFetch")
             .WithTags("Mail");
 

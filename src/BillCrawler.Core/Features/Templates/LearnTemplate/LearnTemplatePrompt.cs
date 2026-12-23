@@ -24,8 +24,12 @@ internal static class LearnTemplatePrompt
            numbers with a dot (1234.56). Use an empty string for values the document does not contain; never invent
            one. invoiceDate and grossAmount are required. invoiceNumber may be empty when the document has none
            (small receipts); then set fields.invoiceNumber to null.
-           Set isInvoice to false (and explain in reason, otherwise leave reason empty) when the text is not an invoice, credit note or receipt,
-           such as a newsletter, an order confirmation without amounts, or a shipping notice.
+           Set isInvoice to false (and explain in reason, otherwise leave reason empty) when the text is not an invoice, credit note,
+           receipt or statement, such as a newsletter, an order confirmation without amounts, or a shipping notice.
+           A statement is an overview of charges over a period with a total to pay or already paid (e.g. a monthly list of
+           parking sessions or trips); it counts, with invoiceDate = the statement date (or the end of the period when it
+           has no date of its own) and grossAmount = the total of the period.
+           Set documentType: Invoice for an invoice or credit note, Receipt for a payment receipt, Statement for a statement.
 
         2. Write a template ("template") that extracts the same values from this and every future invoice of the
            same vendor and layout, without any AI. The template is applied to the same kind of text.
@@ -113,11 +117,12 @@ internal static class LearnTemplatePrompt
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["isInvoice", "reason", "invoice", "template"],
+          "required": ["isInvoice", "reason", "documentType", "invoice", "template"],
           "$defs": { "rule": {{Rule}} },
           "properties": {
             "isInvoice": { "type": "boolean" },
             "reason": { "type": "string" },
+            "documentType": { "type": "string", "enum": ["Invoice", "Receipt", "Statement"] },
             "invoice": {
               "type": "object",
               "additionalProperties": false,
@@ -158,7 +163,8 @@ internal static class LearnTemplatePrompt
         """;
 
     /// <summary>The AI's answer, deserialized with web (camelCase) defaults.</summary>
-    public sealed record Response(bool IsInvoice, string? Reason, ExtractedInvoice Invoice, TemplateDraft Template);
+    /// <param name="DocumentType">Invoice, Receipt or Statement; anything else counts as an invoice.</param>
+    public sealed record Response(bool IsInvoice, string? Reason, string? DocumentType, ExtractedInvoice Invoice, TemplateDraft Template);
 
     public sealed record ExtractedInvoice(
         string? VendorName,

@@ -34,7 +34,9 @@
                   <span class="status small" [attr.data-status]="d.status">{{ d.status }}</span>
                 }
                 @if (canLearn(g, d)) {
-                  <button class="small link" (click)="actions.learn(d)" [disabled]="actions.busy()">Learn template</button>
+                  <button class="small link" (click)="actions.learn(d)" [disabled]="actions.busy()">
+                    Learn template
+                  </button>
                 }
               </li>
             }
@@ -46,18 +48,38 @@
             <div class="muted">{{ origin }}</div>
           }
           @if (g.status === 'NotInvoice') {
-            <div class="muted">{{ g.mark === 'NotInvoice' ? 'marked by you' : 'rule: ' + g.ruleId }}</div>
-            <button class="small link" (click)="actions.markInvoice(g)" [disabled]="actions.busy()">Is an invoice</button>
+            <div class="muted">
+              {{ g.mark === 'NotInvoice' ? 'marked by you' : 'rule: ' + g.ruleId }}
+            </div>
+            <button class="small link" (click)="actions.markInvoice(g)" [disabled]="actions.busy()">
+              Is an invoice
+            </button>
           } @else if (canMarkNotInvoice(g)) {
-            <div><button class="small link" (click)="marking.set(g)" [disabled]="actions.busy()">Not an invoice</button></div>
+            <div>
+              <button class="small link" (click)="marking.set(g)" [disabled]="actions.busy()">
+                Not an invoice
+              </button>
+            </div>
           }
         </td>
-        <td>{{ g.invoice?.vendorName }}</td>
+        <td>
+          {{ g.invoice?.vendorName }}
+          @if (g.invoice?.documentType === 'Statement') {
+            <div
+              class="muted"
+              title="An overview of charges over a period, not necessarily an invoice that allows deducting VAT"
+            >
+              statement
+            </div>
+          } @else if (g.invoice?.documentType === 'Receipt') {
+            <div class="muted">receipt</div>
+          }
+        </td>
         <td>{{ g.invoice?.invoiceNumber }}</td>
         <td>{{ g.invoice?.invoiceDate | date: 'dd.MM.yyyy' }}</td>
         <td class="num">
           @if (g.invoice?.grossAmount != null) {
-            {{ g.invoice!.grossAmount | currency: (g.invoice!.currency ?? 'EUR') }}
+            {{ g.invoice!.grossAmount | currency: g.invoice!.currency ?? 'EUR' }}
           }
         </td>
       </tr>
@@ -81,7 +103,11 @@
   }
 </table>
 
-<app-not-invoice-dialog [group]="marking()" (closed)="marking.set(null)" (confirmed)="actions.markNotInvoice($event)" />
+<app-not-invoice-dialog
+  [group]="marking()"
+  (closed)="marking.set(null)"
+  (confirmed)="actions.markNotInvoice($event)"
+/>
 
 <app-document-viewer
   [documents]="viewing()?.documents ?? []"

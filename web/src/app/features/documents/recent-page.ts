@@ -4,11 +4,12 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { DocumentSearchResult, MailFetchState, ProcessingStatus } from '../../shared/models';
 import { Pager } from '../../shared/pager';
-import { DocumentActions, localDayStart } from './document-actions';
+import { DocumentActions } from './document-actions';
 import { DocumentTable } from './document-table';
 import { DocumentsApi } from './documents.api';
-import { MailFetch } from './mail-fetch';
-import { MailFetchPanel } from './mail-fetch-panel';
+import { MailApi } from '../mail/mail.api';
+import { MailFetch } from '../mail/mail-fetch';
+import { MailFetchPanel } from '../mail/mail-fetch-panel';
 import { PortalHint } from '../portals/portal-hint';
 
 export const RECENT_DAYS = 30;
@@ -23,6 +24,7 @@ const PAGE_SIZE = 50;
 })
 export class RecentPage {
   private readonly api = inject(DocumentsApi);
+  private readonly mailApi = inject(MailApi);
   protected readonly actions = inject(DocumentActions);
   protected readonly fetch = inject(MailFetch);
 
@@ -31,8 +33,6 @@ export class RecentPage {
   protected readonly page = signal(1);
   protected readonly result = signal<DocumentSearchResult | null>(null);
   protected readonly fetchState = signal<MailFetchState | null>(null);
-  /** Start date for collecting older mail, `yyyy-MM-dd`. */
-  protected readonly fetchFrom = signal('');
 
   protected readonly counts = computed(() => new Map(this.result()?.statusCounts.map((c) => [c.status, c.count]) ?? []));
   protected readonly allCount = computed(() =>
@@ -64,24 +64,11 @@ export class RecentPage {
     void this.actions.run('Loading', () => this.load(), true);
   }
 
-  protected fetchNew() {
-    return this.fetch.start();
-  }
-
-  protected fetchOlder() {
-    const day = this.fetchFrom();
-    return day ? this.fetch.start(localDayStart(day)) : undefined;
-  }
-
   protected import(event: Event) {
     const input = event.target as HTMLInputElement;
     const files = Array.from(input.files ?? []);
     input.value = '';
     return this.actions.import(files);
-  }
-
-  protected value(event: Event) {
-    return (event.target as HTMLInputElement).value;
   }
 
   private async load() {
@@ -90,7 +77,7 @@ export class RecentPage {
     from.setDate(from.getDate() - RECENT_DAYS);
     const [result, state] = await Promise.all([
       firstValueFrom(this.api.search({ from: from.toISOString(), status: this.status(), page: this.page(), pageSize: PAGE_SIZE })),
-      firstValueFrom(this.api.fetchState()),
+      firstValueFrom(this.mailApi.fetchState()),
     ]);
     this.result.set(result);
     this.fetchState.set(state);

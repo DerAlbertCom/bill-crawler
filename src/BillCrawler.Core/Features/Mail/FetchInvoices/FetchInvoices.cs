@@ -1,4 +1,5 @@
 using System.Text;
+using BillCrawler.Core.Shared.Classification;
 using BillCrawler.Core.Shared.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -6,7 +7,7 @@ using Microsoft.Extensions.Options;
 namespace BillCrawler.Core.Features.Mail.FetchInvoices;
 
 /// <summary>
-/// Slice: scan the mailbox for received invoice mails and store their PDF, image and e-invoice XML attachments plus
+/// Slice: scan the mailbox for received invoice mails (invoice keywords, or a <see cref="CollectRule"/>) and store their PDF, image and e-invoice XML attachments plus
 /// the mail body. Mails the mailbox sent itself are ignored; mails already stored are skipped, so the fetch can run
 /// again and again.
 /// <para>
@@ -20,7 +21,10 @@ namespace BillCrawler.Core.Features.Mail.FetchInvoices;
 public static class FetchInvoices
 {
     /// <param name="Since">Scan mails received on or after this point. Null: new mail since the last fetch.</param>
-    public sealed record Command(DateTimeOffset? Since = null, int MaxMessages = 500, bool DryRun = false);
+    /// <param name="CollectRuleId">Only scan the mails from the sender (or sender domain) of this collect rule, e.g. to
+    /// collect a vendor's older overviews after adding the rule. Such a run never moves the "scanned through" mark;
+    /// without <paramref name="Since"/> it looks back <see cref="MailFetchOptions.DefaultLookbackDays"/>.</param>
+    public sealed record Command(DateTimeOffset? Since = null, int MaxMessages = 500, bool DryRun = false, string? CollectRuleId = null);
 
     /// <param name="Stored">The stored item, for a mail this run saved; null for known mails and in a dry run.</param>
     public sealed record FoundMail(DateTimeOffset? ReceivedAt, string? Sender, string? Subject, IReadOnlyList<string> Files, bool AlreadyStored,
@@ -48,6 +52,7 @@ public static class FetchInvoices
         IMailboxClient mailbox,
         IDocumentStore store,
         IMailFetchStateStore stateStore,
+        ICollectRuleStore collectRules,
         IOptions<MailFetchOptions> options,
         TimeProvider time,
         ILogger<Handler> logger) : IHandler
@@ -60,11 +65,23 @@ public static class FetchInvoices
         public async Task<Result> HandleAsync(Command command, IProgress<Progress>? progress, CancellationToken ct)
         {
             var keywords = options.Value.Keywords;
+            var collect = await collectRules.ListAsync(ct);
             var state = await stateStore.GetAsync(ct);
-            var since = command.Since ?? state?.ScannedThrough ?? time.GetUtcNow().AddDays(-options.Value.DefaultLookbackDays);
+            CollectRule? scope = null;
+            if (command.CollectRuleId is { } ruleId)
+            {
+                scope = collect.FirstOrDefault(r => r.Id == ruleId) ?? throw new KeyNotFoundException($"Collect rule '{ruleId}' not found.");
+                if (scope.Sender is null && scope.SenderDomain is null)
+                    throw new ArgumentException($"Collect rule '{ruleId}' names no sender or sender domain to fetch from.");
+            }
+            var since = command.Since ?? (scope is null ? state?.ScannedThrough : null) ?? time.GetUtcNow().AddDays(-options.Value.DefaultLookbackDays);
             // A run moves the "scanned through" mark only when it starts inside the range that is already scanned
-            // without a gap: a fetch from a date after the mark would otherwise hide the mails in between.
-            var tracksState = !command.DryRun && (state is null || since <= state.ScannedThrough);
+            // without a gap: a fetch from a date after the mark would otherwise hide the mails in between. A run for
+            // one sender skips everybody else's mail, so it never moves it.
+            var tracksState = !command.DryRun && scope is null && (state is null || since <= state.ScannedThrough);
+            var mails = scope is null
+                ? mailbox.ListMessagesAsync(since, ct)
+                : mailbox.ListMessagesFromAsync(scope.Sender ?? scope.SenderDomain!, since, ct);
 
             var scanned = 0;
             var saved = 0;
@@ -75,7 +92,7 @@ public static class FetchInvoices
             DateTimeOffset? scannedThrough = null;
             var found = new List<FoundMail>();
 
-            await foreach (var mail in mailbox.ListMessagesAsync(since, ct))
+            await foreach (var mail in mails)
             {
                 if (scanned >= command.MaxMessages)
                 {
@@ -132,10 +149,16 @@ public static class FetchInvoices
                     return;
                 }
 
+                // The header (sender, subject, preview) decides first: keywords and collect rules need nothing else.
+                // Only a mail the header does not pick needs its attachment names, which the listing usually brings
+                // along; asking the mailbox per mail is the slow part of a scan.
+                var byHeader = InvoiceMailRules.IsHeaderCandidate(keywords, mail) || CollectRule.FindMatch(collect, source) is not null;
+                if (!byHeader && !mail.HasAttachments)
+                    return;
                 var attachments = mail.HasAttachments
-                    ? (await mailbox.ListAttachmentsAsync(mail.Id, ct)).Where(InvoiceMailRules.IsInvoiceAttachment).ToList()
+                    ? (mail.Attachments ?? await mailbox.ListAttachmentsAsync(mail.Id, ct)).Where(InvoiceMailRules.IsInvoiceAttachment).ToList()
                     : [];
-                if (!InvoiceMailRules.IsCandidate(keywords, mail, attachments))
+                if (!byHeader && !InvoiceMailRules.IsAttachmentCandidate(keywords, attachments))
                     return;
 
                 if (command.DryRun)
@@ -180,7 +203,13 @@ public static class FetchInvoices
         };
 
         public static bool IsCandidate(IReadOnlyList<string> keywords, MailSummary mail, IReadOnlyList<MailAttachmentInfo> invoiceAttachments) =>
-            ContainsKeyword(keywords, mail.Subject, mail.Preview) ||
+            IsHeaderCandidate(keywords, mail) || IsAttachmentCandidate(keywords, invoiceAttachments);
+
+        /// <summary>A keyword in subject or preview: decided without looking at the attachments.</summary>
+        public static bool IsHeaderCandidate(IReadOnlyList<string> keywords, MailSummary mail) =>
+            ContainsKeyword(keywords, mail.Subject, mail.Preview);
+
+        public static bool IsAttachmentCandidate(IReadOnlyList<string> keywords, IReadOnlyList<MailAttachmentInfo> invoiceAttachments) =>
             invoiceAttachments.Any(a => ContainsKeyword(keywords, a.Name) || a.Name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
 
         public static bool ContainsKeyword(IEnumerable<string> keywords, params string?[] texts) =>

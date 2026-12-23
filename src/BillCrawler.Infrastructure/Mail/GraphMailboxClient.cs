@@ -78,12 +78,75 @@ public sealed class GraphMailboxClient(IOptions<GraphMailOptions> options, IOpti
         return record.Username;
     }
 
+    /// <summary>
+    /// The attachments' names and sizes come with each page (<c>$expand</c>), so deciding whether a mail is an invoice
+    /// candidate needs no request per mail. The content is never expanded.
+    /// </summary>
+    private static readonly string[] ExpandAttachments = ["attachments($select=id,name,contentType,size,isInline)"];
+
+    private static readonly string[] MessageFields =
+        ["id", "subject", "from", "receivedDateTime", "hasAttachments", "bodyPreview", "internetMessageId", "parentFolderId", "isDraft"];
+
+    /// <summary>
+    /// Messages per page. Each page costs about a second whatever its size, so this decides how fast a scan is
+    /// (one month, 1,161 mails: 27 s at 50 per page with an attachment request per mail, 6 s at 500).
+    /// </summary>
+    private const int PageSize = 500;
+
     public async IAsyncEnumerable<MailSummary> ListMessagesAsync(DateTimeOffset since, [EnumeratorCancellation] CancellationToken ct = default)
     {
         var mailbox = await MailboxAsync(ct);
-        var messages = mailbox.Messages;
+        var wellKnown = await WellKnownFoldersAsync(mailbox, ct);
         // /messages spans all folders, Sent Items included. Filtering on the folder server-side is not combinable
         // with the date filter and sort, so the folder is compared here.
+        var page = await mailbox.Messages.GetAsync(r =>
+        {
+            r.QueryParameters.Filter = $"receivedDateTime ge {since.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}";
+            r.QueryParameters.Orderby = ["receivedDateTime asc"];
+            r.QueryParameters.Select = MessageFields;
+            r.QueryParameters.Expand = ExpandAttachments;
+            r.QueryParameters.Top = PageSize;
+        }, ct);
+
+        await foreach (var mail in PagesAsync(mailbox, page, wellKnown, ct))
+            yield return mail;
+    }
+
+    /// <summary>
+    /// Searches the mailbox for the sender (KQL <c>from:</c>, which also finds a domain), so a fetch for one vendor reads
+    /// a few mails instead of the whole mailbox. A search cannot be sorted, so the hits are sorted here, oldest first;
+    /// the sender is checked again, since <c>from:</c> also matches display names.
+    /// </summary>
+    public async IAsyncEnumerable<MailSummary> ListMessagesFromAsync(string senderOrDomain, DateTimeOffset since,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        var wanted = senderOrDomain.Trim().TrimStart('@', '.');
+        if (wanted.Length == 0 || wanted.Any(c => char.IsWhiteSpace(c) || c is '"' or '\\'))
+            throw new ArgumentException($"'{senderOrDomain}' is not a sender address or domain.");
+
+        var mailbox = await MailboxAsync(ct);
+        var wellKnown = await WellKnownFoldersAsync(mailbox, ct);
+        var page = await mailbox.Messages.GetAsync(r =>
+        {
+            r.QueryParameters.Search = $"\"from:{wanted} AND received>={since.UtcDateTime:yyyy-MM-dd}\"";
+            r.QueryParameters.Select = MessageFields;
+            r.QueryParameters.Expand = ExpandAttachments;
+            r.QueryParameters.Top = PageSize;
+        }, ct);
+
+        var hits = new List<MailSummary>();
+        await foreach (var mail in PagesAsync(mailbox, page, wellKnown, ct))
+        {
+            if (mail.ReceivedAt >= since && IMailboxClient.IsFrom(mail.Sender, wanted))
+                hits.Add(mail);
+        }
+        foreach (var mail in hits.OrderBy(m => m.ReceivedAt))
+            yield return mail;
+    }
+
+    /// <summary>Ids of the system folders, mapped to their well-known names; also notes their display names.</summary>
+    private async Task<Dictionary<string, string>> WellKnownFoldersAsync(Microsoft.Graph.Users.Item.UserItemRequestBuilder mailbox, CancellationToken ct)
+    {
         var wellKnown = new Dictionary<string, string>();
         foreach (var name in WellKnownFolders)
         {
@@ -100,14 +163,12 @@ public sealed class GraphMailboxClient(IOptions<GraphMailOptions> options, IOpti
                 // Not every mailbox has every folder (e.g. no archive).
             }
         }
-        var page = await messages.GetAsync(r =>
-        {
-            r.QueryParameters.Filter = $"receivedDateTime ge {since.UtcDateTime:yyyy-MM-ddTHH:mm:ssZ}";
-            r.QueryParameters.Orderby = ["receivedDateTime asc"];
-            r.QueryParameters.Select = ["id", "subject", "from", "receivedDateTime", "hasAttachments", "bodyPreview", "internetMessageId", "parentFolderId", "isDraft"];
-            r.QueryParameters.Top = 50;
-        }, ct);
+        return wellKnown;
+    }
 
+    private async IAsyncEnumerable<MailSummary> PagesAsync(Microsoft.Graph.Users.Item.UserItemRequestBuilder mailbox, MessageCollectionResponse? page,
+        Dictionary<string, string> wellKnown, [EnumeratorCancellation] CancellationToken ct)
+    {
         while (page?.Value is not null)
         {
             foreach (var m in page.Value)
@@ -117,14 +178,20 @@ public sealed class GraphMailboxClient(IOptions<GraphMailOptions> options, IOpti
                 yield return new MailSummary(m.Id!, m.InternetMessageId, m.From?.EmailAddress?.Address, m.Subject, m.BodyPreview, m.ReceivedDateTime, m.HasAttachments == true,
                     SentByMailbox: m.IsDraft == true || folderWellKnown == "sentitems",
                     Folder: folderId is null ? null : await FolderNameAsync(mailbox, folderId, ct),
-                    WellKnownFolder: folderWellKnown);
+                    WellKnownFolder: folderWellKnown,
+                    Attachments: m.Attachments is { } attachments ? FileAttachments(attachments) : null);
             }
 
             if (page.OdataNextLink is not { } next)
                 break;
-            page = await messages.WithUrl(next).GetAsync(cancellationToken: ct);
+            page = await mailbox.Messages.WithUrl(next).GetAsync(cancellationToken: ct);
         }
     }
+
+    private static List<MailAttachmentInfo> FileAttachments(IEnumerable<Attachment> attachments) => attachments
+        .Where(a => a.OdataType == "#microsoft.graph.fileAttachment")
+        .Select(a => new MailAttachmentInfo(a.Id!, a.Name ?? "attachment", a.ContentType ?? "application/octet-stream", a.Size ?? 0, a.IsInline == true))
+        .ToList();
 
     /// <summary>Display name of a folder, looked up once per folder.</summary>
     private async Task<string?> FolderNameAsync(Microsoft.Graph.Users.Item.UserItemRequestBuilder mailbox, string folderId, CancellationToken ct)
@@ -147,10 +214,7 @@ public sealed class GraphMailboxClient(IOptions<GraphMailOptions> options, IOpti
     {
         var mailbox = await MailboxAsync(ct);
         var response = await mailbox.Messages[messageId].Attachments.GetAsync(r => r.QueryParameters.Select = ["id", "name", "contentType", "size", "isInline"], ct);
-        return (response?.Value ?? [])
-            .Where(a => a.OdataType == "#microsoft.graph.fileAttachment")
-            .Select(a => new MailAttachmentInfo(a.Id!, a.Name ?? "attachment", a.ContentType ?? "application/octet-stream", a.Size ?? 0, a.IsInline == true))
-            .ToList();
+        return FileAttachments(response?.Value ?? []);
     }
 
     public async Task<byte[]> DownloadAttachmentAsync(string messageId, string attachmentId, CancellationToken ct = default)

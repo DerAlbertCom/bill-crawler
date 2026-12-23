@@ -17,6 +17,7 @@ import { MailFetch, duration } from './mail-fetch';
             <strong>
               {{ job.phase === 'processing' ? 'Processing the new documents'
                 : job.phase === 'portals' ? 'Downloading invoices linked in the new mails'
+                : job.collectRuleId ? 'Fetching the mails of collect rule ' + job.collectRuleId
                 : job.newMailOnly ? 'Fetching new mail' : 'Fetching mail' }}
               @if (job.since) {
                 <span class="muted">since {{ job.since | date: 'dd.MM.yyyy' }}</span>

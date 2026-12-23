@@ -107,6 +107,7 @@ public static class TemplateEngine
             GrossAmount = V(nameof(InvoiceData.GrossAmount)) as decimal?,
             Currency = (V(nameof(InvoiceData.Currency)) as string)?.ToUpperInvariant(),
             CustomerNumber = V(nameof(InvoiceData.CustomerNumber)) as string,
+            DocumentType = template.DocumentType,
         };
 
         // Required fields without a rule are errors too.

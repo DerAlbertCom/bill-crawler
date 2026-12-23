@@ -27,6 +27,15 @@ public class LearnTemplateVerifyTests
         },
     };
 
+    [Theory]
+    [InlineData("Statement", BillCrawler.Core.Shared.Storage.DocumentType.Statement)]
+    [InlineData("receipt", BillCrawler.Core.Shared.Storage.DocumentType.Receipt)]
+    [InlineData("Invoice", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void Only_a_statement_or_receipt_is_noted_in_the_template(string? answer, BillCrawler.Core.Shared.Storage.DocumentType? expected) =>
+        Assert.Equal(expected, LearnTemplate.Handler.DocumentTypeOf(answer));
+
     [Fact]
     public void Accepts_a_template_that_reproduces_the_values() =>
         Assert.Empty(LearnTemplate.Verify(Template(), Expected, Text, null));

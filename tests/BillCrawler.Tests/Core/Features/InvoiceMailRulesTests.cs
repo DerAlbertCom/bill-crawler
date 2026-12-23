@@ -25,6 +25,13 @@ public class InvoiceMailRulesTests
         Assert.False(InvoiceMailRules.IsCandidate(Keywords, Mail("Dokumente"), [new("a", "AGB.pdf", "application/pdf", 50_000, false)]));
     }
 
+    [Fact]
+    public void The_header_alone_decides_for_subject_and_preview_keywords()
+    {
+        Assert.True(InvoiceMailRules.IsHeaderCandidate(Keywords, Mail("Dokumente", "anbei Ihre Rechnung")));
+        Assert.False(InvoiceMailRules.IsHeaderCandidate(Keywords, Mail("Dokumente")));
+    }
+
     [Theory]
     [InlineData("rechnung.pdf", "application/pdf", 1_000, false, true)]
     [InlineData("xrechnung.xml", "application/xml", 1_000, false, true)]

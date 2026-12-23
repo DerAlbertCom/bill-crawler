@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace BillCrawler.Core.Shared.Storage;
 
 /// <summary>What kind of file a collected document is.</summary>
@@ -58,6 +60,21 @@ public sealed record CollectedDocument(
     }
 }
 
+/// <summary>
+/// What a parsed document is. All of them are handled like invoices (amounts, totals, search); the type tells them
+/// apart, e.g. for bookkeeping, where a statement is not necessarily an invoice that allows deducting VAT.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<DocumentType>))]
+public enum DocumentType
+{
+    /// <summary>An invoice or credit note.</summary>
+    Invoice,
+    /// <summary>A receipt for a payment (PayPal, app store, small receipts).</summary>
+    Receipt,
+    /// <summary>An overview of charges over a period, e.g. a monthly list of parking sessions with a total.</summary>
+    Statement,
+}
+
 /// <summary>The structured result of parsing an invoice.</summary>
 public sealed record InvoiceData
 {
@@ -70,6 +87,9 @@ public sealed record InvoiceData
     public decimal? GrossAmount { get; init; }
     public string? Currency { get; init; }
     public string? CustomerNumber { get; init; }
+
+    /// <summary>Null for results from before document types existed and for templates without one: an invoice.</summary>
+    public DocumentType? DocumentType { get; init; }
 
     /// <summary>Where the values came from: <c>template:{id}</c>, <c>e-invoice:cii</c> or <c>e-invoice:ubl</c>.</summary>
     public string? Origin { get; init; }

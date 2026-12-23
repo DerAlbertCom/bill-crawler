@@ -4,12 +4,16 @@
  * Covered: not parsed itself, but another file of the same mail provided the invoice.
  * NotInvoice: marked by the user or by a not-an-invoice rule (newsletter, shipping notice, …).
  */
-export type ProcessingStatus = 'New' | 'Parsed' | 'NeedsTemplate' | 'NeedsOcr' | 'ParseFailed' | 'Covered' | 'NotInvoice';
+export type ProcessingStatus =
+  'New' | 'Parsed' | 'NeedsTemplate' | 'NeedsOcr' | 'ParseFailed' | 'Covered' | 'NotInvoice';
 
 /** A decision the user made; processing keeps it. */
 export type UserMark = 'NotInvoice' | 'Invoice';
 
 export type DocumentKind = 'Pdf' | 'Image' | 'MailBody' | 'Html' | 'EInvoiceXml' | 'Unknown';
+
+/** All are handled like invoices; a statement is an overview of charges over a period (monthly parking list). */
+export type DocumentType = 'Invoice' | 'Receipt' | 'Statement';
 
 export interface InvoiceData {
   vendorName: string | null;
@@ -21,6 +25,8 @@ export interface InvoiceData {
   grossAmount: number | null;
   currency: string | null;
   customerNumber: string | null;
+  /** Null: an invoice. */
+  documentType?: DocumentType | null;
   origin: string | null;
 }
 
@@ -102,6 +108,13 @@ export interface NotInvoiceRule extends RuleConditions {
   learnedFrom: string | null;
 }
 
+/** Collects mails the invoice keywords miss. Needs a sender or a sender domain. */
+export interface CollectRule extends RuleConditions {
+  id: string;
+  documentType: DocumentType | null;
+  createdAt: string;
+}
+
 export interface MarkNotInvoiceResult {
   marked: number;
   rule: NotInvoiceRule | null;
@@ -149,6 +162,8 @@ export interface MailFetchJob {
   skippedInFolders: number;
   /** Invoices downloaded from links in the new mails (portals without login). */
   fromPortals: number;
+  /** Set when the run only reads the mails of one collect rule's sender. */
+  collectRuleId?: string | null;
 }
 
 /** Every mail received before `scannedThrough` has been looked at; new mail is fetched from there. */
@@ -168,8 +183,13 @@ export interface LearnResult {
 
 /** Reads the title of an RFC 7807 problem response, falling back to the HTTP message. */
 export function errorMessage(error: unknown): string {
-  const e = error as { status?: number; error?: { title?: string; detail?: string }; message?: string };
-  if (e?.status === 0) return 'The API is not reachable. Is BillCrawler.Api running (dotnet run --project src/BillCrawler.Api)?';
+  const e = error as {
+    status?: number;
+    error?: { title?: string; detail?: string };
+    message?: string;
+  };
+  if (e?.status === 0)
+    return 'The API is not reachable. Is BillCrawler.Api running (dotnet run --project src/BillCrawler.Api)?';
   if (e?.status === 504) return 'The API did not answer in time (proxy timeout).';
   return e?.error?.title ?? e?.error?.detail ?? e?.message ?? 'Unknown error';
 }

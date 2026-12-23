@@ -3,7 +3,7 @@
     <h2>Last 30 days</h2>
     <p class="muted">
       @if (fetchState(); as s) {
-        New mail is fetched from {{ s.scannedThrough | date: 'dd.MM.yyyy HH:mm' }} on.
+        Mail fetched up to {{ s.scannedThrough | date: 'dd.MM.yyyy HH:mm' }}.
       } @else {
         Mail has not been fetched yet.
       }
@@ -11,7 +11,8 @@
     </p>
   </div>
   <div class="actions">
-    <button (click)="fetchNew()" [disabled]="fetch.running()">Fetch new mail</button>
+    <button (click)="fetch.start()" [disabled]="fetch.running()">Fetch new mail</button>
+    <a routerLink="/mail" class="button secondary">Older mail…</a>
     <button (click)="actions.process(false)" [disabled]="actions.busy() || fetch.running()">Process new</button>
     <button (click)="actions.process(true)" [disabled]="actions.busy() || fetch.running()" class="secondary">Reprocess all</button>
     <label class="button secondary" [class.disabled]="actions.busy()">
@@ -22,12 +23,6 @@
 </header>
 
 <app-portal-hint />
-
-<form class="actions fetch-older" (submit)="$event.preventDefault(); fetchOlder()">
-  <label for="fetch-from" class="muted">Also collect older mail, received since</label>
-  <input id="fetch-from" type="date" [value]="fetchFrom()" (input)="fetchFrom.set(value($event))" [disabled]="fetch.running()" />
-  <button type="submit" class="secondary small" [disabled]="fetch.running() || !fetchFrom()">Fetch from this date</button>
-</form>
 
 <app-mail-fetch-panel />
 

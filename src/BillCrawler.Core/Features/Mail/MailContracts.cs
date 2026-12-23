@@ -1,3 +1,7 @@
+using System.Runtime.CompilerServices;
+using BillCrawler.Core.Shared.Classification;
+using BillCrawler.Core.Shared.Storage;
+
 namespace BillCrawler.Core.Features.Mail;
 
 /// <summary>Business settings for finding invoice mails. Connection settings live in Infrastructure.</summary>
@@ -22,6 +26,8 @@ public sealed class MailFetchOptions
 /// <param name="SentByMailbox">Written by the mailbox owner (sent or draft): an outgoing invoice, not one to collect.</param>
 /// <param name="Folder">Display name of the folder the mail is in (in the mailbox's language).</param>
 /// <param name="WellKnownFolder">Graph well-known name when the folder is a system folder (<c>deleteditems</c>, <c>junkemail</c>, …).</param>
+/// <param name="Attachments">The file attachments (without content) when the listing brought them along; null: ask
+/// <see cref="IMailboxClient.ListAttachmentsAsync"/>.</param>
 public sealed record MailSummary(
     string Id,
     string? InternetMessageId,
@@ -32,7 +38,8 @@ public sealed record MailSummary(
     bool HasAttachments,
     bool SentByMailbox = false,
     string? Folder = null,
-    string? WellKnownFolder = null);
+    string? WellKnownFolder = null,
+    IReadOnlyList<MailAttachmentInfo>? Attachments = null);
 
 public sealed record MailAttachmentInfo(string Id, string Name, string ContentType, long Size, bool IsInline);
 
@@ -45,6 +52,28 @@ public interface IMailboxClient
     /// (limit, cancel, error) be continued without a gap.
     /// </summary>
     IAsyncEnumerable<MailSummary> ListMessagesAsync(DateTimeOffset since, CancellationToken ct = default);
+
+    /// <summary>
+    /// Like <see cref="ListMessagesAsync"/>, only mails from one sender address or sender domain (subdomains included),
+    /// oldest first. A mailbox that can search by sender does so; this default lists everything and filters.
+    /// </summary>
+    async IAsyncEnumerable<MailSummary> ListMessagesFromAsync(string senderOrDomain, DateTimeOffset since,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        await foreach (var mail in ListMessagesAsync(since, ct))
+        {
+            if (IsFrom(mail.Sender, senderOrDomain))
+                yield return mail;
+        }
+    }
+
+    /// <summary>Whether <paramref name="sender"/> is the address <paramref name="senderOrDomain"/> or a sender of that domain.</summary>
+    static bool IsFrom(string? sender, string senderOrDomain)
+    {
+        var wanted = senderOrDomain.Trim().TrimStart('@', '.');
+        var source = new SourceInfo("mail", "", sender, null, null);
+        return wanted.Contains('@') ? MailConditions.Matches(wanted, null, null, source) : MailConditions.Matches(null, wanted, null, source);
+    }
 
     /// <summary>File attachments without their content.</summary>
     Task<IReadOnlyList<MailAttachmentInfo>> ListAttachmentsAsync(string messageId, CancellationToken ct = default);
