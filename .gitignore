@@ -1,0 +1,10 @@
+# .NET build output
+bin/
+obj/
+TestResults/
+
+# Local data: downloaded invoices, templates, mailbox sign-in
+data/
+
+# Local settings and secrets
+appsettings.Local.json

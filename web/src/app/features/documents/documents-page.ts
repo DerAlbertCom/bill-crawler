@@ -1,0 +1,101 @@
+import { CurrencyPipe, DatePipe } from '@angular/common';
+import { Component, computed, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { DocumentItem, ProcessingStatus, errorMessage } from '../../shared/models';
+import { DocumentsApi } from './documents.api';
+
+@Component({
+  selector: 'app-documents-page',
+  imports: [CurrencyPipe, DatePipe],
+  templateUrl: './documents-page.html',
+  styleUrl: './documents-page.scss',
+})
+export class DocumentsPage {
+  private readonly api = inject(DocumentsApi);
+
+  protected readonly statuses: ProcessingStatus[] = ['Parsed', 'NeedsTemplate', 'ParseFailed', 'NeedsOcr', 'New'];
+  protected readonly documents = signal<DocumentItem[]>([]);
+  protected readonly filter = signal<ProcessingStatus | null>(null);
+  protected readonly busy = signal<string | null>(null);
+  protected readonly message = signal<{ text: string; error: boolean } | null>(null);
+
+  protected readonly visible = computed(() => {
+    const f = this.filter();
+    return f ? this.documents().filter((d) => d.status === f) : this.documents();
+  });
+
+  protected readonly counts = computed(() => {
+    const counts = new Map<ProcessingStatus, number>();
+    for (const d of this.documents()) counts.set(d.status, (counts.get(d.status) ?? 0) + 1);
+    return counts;
+  });
+
+  protected readonly total = computed(() =>
+    this.visible().reduce((sum, d) => sum + (d.invoice?.grossAmount ?? 0), 0),
+  );
+
+  constructor() {
+    void this.reload();
+  }
+
+  protected fileUrl(d: DocumentItem) {
+    return this.api.fileUrl(d.id);
+  }
+
+  protected async reload() {
+    await this.run('Loading', async () => this.documents.set(await firstValueFrom(this.api.list())));
+  }
+
+  protected async fetchMail() {
+    await this.run('Fetching mail', async () => {
+      const r = await firstValueFrom(this.api.fetchMail());
+      await firstValueFrom(this.api.process());
+      this.documents.set(await firstValueFrom(this.api.list()));
+      return `Scanned ${r.scanned} mails: ${r.saved} new, ${r.alreadyStored} already stored.`;
+    });
+  }
+
+  protected async process(reprocess: boolean) {
+    await this.run('Processing', async () => {
+      const r = await firstValueFrom(this.api.process(reprocess));
+      this.documents.set(await firstValueFrom(this.api.list()));
+      return `${r.length} document(s) processed.`;
+    });
+  }
+
+  protected async import(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    await this.run('Importing', async () => {
+      for (const file of files) await firstValueFrom(this.api.import(file));
+      await firstValueFrom(this.api.process());
+      this.documents.set(await firstValueFrom(this.api.list()));
+      return `${files.length} file(s) imported.`;
+    });
+  }
+
+  protected async learn(d: DocumentItem) {
+    const hint = prompt('Optional note for the AI (e.g. which total is the right one):') ?? undefined;
+    await this.run(`Learning template for ${d.fileName}`, async () => {
+      const r = await firstValueFrom(this.api.learnTemplate(d.id, hint));
+      if (!r.success) throw new Error(`No valid template after ${r.attempts} attempt(s): ${r.problems.join('; ')}`);
+      await firstValueFrom(this.api.process());
+      this.documents.set(await firstValueFrom(this.api.list()));
+      return `Template "${r.template?.id}" learned by ${r.model} in ${r.attempts} attempt(s).`;
+    });
+  }
+
+  private async run(label: string, action: () => Promise<string | void>) {
+    this.busy.set(label);
+    this.message.set(null);
+    try {
+      const text = await action();
+      if (text) this.message.set({ text, error: false });
+    } catch (e) {
+      this.message.set({ text: errorMessage(e), error: true });
+    } finally {
+      this.busy.set(null);
+    }
+  }
+}

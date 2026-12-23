@@ -1,0 +1,189 @@
+using System.Globalization;
+using System.Text.Json;
+using BillCrawler.Core.Shared.Ai;
+using BillCrawler.Core.Shared.Storage;
+using BillCrawler.Core.Shared.Templates;
+using BillCrawler.Core.Shared.Text;
+using Microsoft.Extensions.Logging;
+
+namespace BillCrawler.Core.Features.Templates.LearnTemplate;
+
+/// <summary>
+/// Slice: let an AI write a deterministic template for a document nobody can parse yet.
+/// The AI extracts the values and writes the template; the template engine then applies the template to the
+/// same text, and only a template that reproduces the AI's values is saved. Mismatches go back to the AI.
+/// </summary>
+public static class LearnTemplate
+{
+    public sealed record Command(string DocumentId, string? Hint = null, int MaxAttempts = 3, bool Save = true);
+
+    public sealed record Result(
+        bool Success,
+        ParsingTemplate? Template,
+        InvoiceData? Invoice,
+        int Attempts,
+        IReadOnlyList<string> Problems,
+        string Model);
+
+    /// <summary>Above this the text is not a single invoice; better to fail than to send half a document.</summary>
+    private const int MaxTextLength = 200_000;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public sealed class Handler(
+        IDocumentStore store,
+        ITemplateStore templates,
+        ITextExtractor extractor,
+        IAiClient ai,
+        ILogger<Handler> logger) : IHandler
+    {
+        public async Task<Result> HandleAsync(Command command, CancellationToken ct)
+        {
+            var doc = await store.GetAsync(command.DocumentId, ct) ?? throw new KeyNotFoundException($"Document '{command.DocumentId}' not found.");
+            var text = await extractor.ExtractAsync(doc, ct);
+            if (text.EmbeddedInvoiceXml is not null)
+                return Fail("The document carries a structured e-invoice (ZUGFeRD / XRechnung); it is read directly and needs no template.");
+            if (text.NeedsOcr)
+                return Fail("The document has no text layer; OCR is required before a template can be learned.");
+            if (string.IsNullOrWhiteSpace(text.Text))
+                return Fail("No text could be extracted from the document.");
+            if (text.Text.Length > MaxTextLength)
+                return Fail($"The extracted text has {text.Text.Length} characters, more than the limit of {MaxTextLength}.");
+
+            var messages = new List<AiMessage>
+            {
+                new(AiRole.User, LearnTemplatePrompt.FirstMessage(text.Text, doc.Source.Sender, doc.Source.Subject, command.Hint)),
+            };
+
+            IReadOnlyList<string> problems = [];
+            for (var attempt = 1; attempt <= command.MaxAttempts; attempt++)
+            {
+                var answer = await ai.CompleteJsonAsync(new AiJsonRequest(LearnTemplatePrompt.System, messages, LearnTemplatePrompt.SchemaName, LearnTemplatePrompt.Schema), ct);
+                messages.Add(new AiMessage(AiRole.Assistant, answer.Json));
+
+                LearnTemplatePrompt.Response? response;
+                try
+                {
+                    response = JsonSerializer.Deserialize<LearnTemplatePrompt.Response>(answer.Json, Json);
+                }
+                catch (JsonException ex)
+                {
+                    response = null;
+                    logger.LogWarning(ex, "AI answer was not valid JSON");
+                }
+
+                if (response is null)
+                {
+                    problems = ["The answer was not valid JSON for the schema."];
+                }
+                else if (!response.IsInvoice)
+                {
+                    return Fail($"The AI says this is not an invoice: {response.Reason}", attempt);
+                }
+                else
+                {
+                    var template = ToTemplate(response.Template, doc);
+                    problems = Verify(template, response.Invoice, text.Text, doc.Source.Sender);
+                    if (problems.Count == 0)
+                    {
+                        var invoice = TemplateEngine.Parse(template, text.Text).Invoice with { Origin = $"template:{template.Id}" };
+                        if (command.Save)
+                        {
+                            template = await templates.SaveAsync(template, ct);
+                            invoice = invoice with { Origin = $"template:{template.Id}" };
+                            await store.SaveResultAsync(doc, new ProcessingResult(ProcessingStatus.Parsed, template.Id, invoice, [], DateTimeOffset.UtcNow), ct);
+                        }
+                        logger.LogInformation("Learned template {Id} for {Vendor} in {Attempts} attempt(s)", template.Id, template.VendorName, attempt);
+                        return new Result(true, template, invoice, attempt, [], ai.Description);
+                    }
+                }
+
+                logger.LogInformation("Attempt {Attempt}: template rejected: {Problems}", attempt, string.Join("; ", problems));
+                messages.Add(new AiMessage(AiRole.User, LearnTemplatePrompt.Feedback(problems)));
+            }
+
+            return new Result(false, null, null, command.MaxAttempts, problems, ai.Description);
+
+            Result Fail(string problem, int attempts = 0) => new(false, null, null, attempts, [problem], ai.Description);
+        }
+
+        private ParsingTemplate ToTemplate(LearnTemplatePrompt.TemplateDraft draft, CollectedDocument doc) => new()
+        {
+            Id = draft.TemplateId,
+            VendorName = draft.VendorName,
+            CreatedAt = DateTimeOffset.UtcNow,
+            CreatedBy = "ai:" + ai.Description,
+            LearnedFrom = doc.Id,
+            Match = draft.Match,
+            Fields = draft.Fields,
+        };
+    }
+
+    /// <summary>Applies the template and lists every way it fails to reproduce the AI's extraction.</summary>
+    internal static IReadOnlyList<string> Verify(ParsingTemplate template, LearnTemplatePrompt.ExtractedInvoice expected, string text, string? sender)
+    {
+        var problems = new List<string>();
+
+        foreach (var anchor in template.Match.RequiredText.Where(a => !text.Contains(a, StringComparison.OrdinalIgnoreCase)))
+            problems.Add($"match.requiredText \"{anchor}\" does not appear in the text.");
+        if (template.Match.RequiredText.Count == 0)
+            problems.Add("match.requiredText is empty; at least one stable identifying string is required.");
+        if (problems.Count == 0 && !TemplateEngine.Matches(template, text, sender))
+            problems.Add($"The template does not match this document (sender {sender ?? "unknown"} vs. senderDomains).");
+
+        foreach (var required in TemplateEngine.RequiredFields)
+        {
+            if (ExpectedValue(expected, required) is null)
+                problems.Add($"invoice.{Camel(required)} is required but you returned null.");
+        }
+
+        var parsed = TemplateEngine.Parse(template, text);
+        foreach (var field in parsed.Fields)
+        {
+            var want = ExpectedValue(expected, field.Field);
+            if (want is null)
+                continue;
+            if (field.Error is not null)
+            {
+                problems.Add($"fields.{Camel(field.Field)}: {field.Error} (expected \"{want}\").");
+                continue;
+            }
+            if (!SameValue(field.Value, want))
+                problems.Add($"fields.{Camel(field.Field)} produced \"{Format(field.Value)}\" from \"{field.Raw}\", expected \"{want}\".");
+        }
+
+        return problems;
+    }
+
+    private static string? ExpectedValue(LearnTemplatePrompt.ExtractedInvoice e, string field) => field switch
+    {
+        nameof(InvoiceData.InvoiceNumber) => e.InvoiceNumber,
+        nameof(InvoiceData.InvoiceDate) => e.InvoiceDate,
+        nameof(InvoiceData.DueDate) => e.DueDate,
+        nameof(InvoiceData.NetAmount) => e.NetAmount,
+        nameof(InvoiceData.TaxAmount) => e.TaxAmount,
+        nameof(InvoiceData.GrossAmount) => e.GrossAmount,
+        nameof(InvoiceData.Currency) => e.Currency,
+        nameof(InvoiceData.CustomerNumber) => e.CustomerNumber,
+        _ => null,
+    } is { Length: > 0 } v ? v : null;
+
+    private static bool SameValue(object? actual, string expected) => actual switch
+    {
+        DateOnly d => DateOnly.TryParseExact(expected, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var e) && d == e,
+        decimal m => decimal.TryParse(expected, NumberStyles.Number, CultureInfo.InvariantCulture, out var e) && m == e,
+        string s => Squash(s) == Squash(expected),
+        _ => false,
+    };
+
+    private static string Squash(string s) => new string(s.Where(c => !char.IsWhiteSpace(c)).ToArray()).ToUpperInvariant();
+
+    private static string Format(object? value) => value switch
+    {
+        DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        decimal m => m.ToString(CultureInfo.InvariantCulture),
+        _ => value?.ToString() ?? "",
+    };
+
+    private static string Camel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
+}
