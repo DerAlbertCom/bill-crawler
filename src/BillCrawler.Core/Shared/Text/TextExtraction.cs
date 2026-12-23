@@ -21,10 +21,15 @@ public interface ITextExtractor
 /// </summary>
 public static partial class TextNormalizer
 {
-    /// <summary>Trims lines, collapses runs of spaces and tabs, and drops repeated blank lines.</summary>
+    /// <summary>
+    /// Trims lines, collapses runs of spaces and tabs, and drops repeated blank lines. Other control characters
+    /// (e.g. U+0000 from a PDF glyph without a Unicode mapping) become spaces: invisible, they would break regexes.
+    /// </summary>
     public static string Normalize(string text)
     {
-        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\u00A0', ' ').Split('\n');
+        text = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\u00A0', ' ');
+        text = ControlChars().Replace(text, " ");
+        var lines = text.Split('\n');
         var sb = new StringBuilder();
         var lastBlank = true;
         foreach (var raw in lines)
@@ -45,4 +50,7 @@ public static partial class TextNormalizer
 
     [GeneratedRegex(@"[ \t\f\v]+")]
     private static partial Regex Spaces();
+
+    [GeneratedRegex(@"[\p{Cc}-[\n\t]]")]
+    private static partial Regex ControlChars();
 }

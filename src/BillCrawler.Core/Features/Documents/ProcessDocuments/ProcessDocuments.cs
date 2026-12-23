@@ -9,9 +9,10 @@ namespace BillCrawler.Core.Features.Documents.ProcessDocuments;
 
 /// <summary>
 /// Slice: parse stored documents without any AI. Structured e-invoice data (ZUGFeRD / Factur-X / XRechnung)
-/// is read first; otherwise the deterministic templates are applied. Documents without a matching template
-/// end up as <see cref="ProcessingStatus.NeedsTemplate"/>, unless a not-an-invoice rule matches their sender or subject
-/// (then <see cref="ProcessingStatus.NotInvoice"/>). Items the user marked keep the user's decision.
+/// is read first; otherwise the deterministic templates are applied. Documents without e-invoice data and without a
+/// matching template end up as <see cref="ProcessingStatus.NeedsTemplate"/>, unless a not-an-invoice rule matches their
+/// sender or subject (then <see cref="ProcessingStatus.NotInvoice"/>). Rules never override e-invoice data or a matching
+/// template. Items the user marked keep the user's decision.
 /// </summary>
 public static class ProcessDocuments
 {
@@ -127,14 +128,15 @@ public static class ProcessDocuments
                     null, eInvoice, missing.Select(m => $"{m}: missing in e-invoice XML").ToList(), DateTimeOffset.UtcNow);
             }
 
-            // Embedded e-invoice data proves an invoice, so a rule only decides for everything else.
-            if (rule is not null)
+            // Embedded e-invoice data or a matching template proves an invoice, so a rule only decides for everything else:
+            // a sender can send newsletters and invoices, and a rule for the sender must not hide its invoices.
+            var template = text.NeedsOcr ? null : TemplateEngine.FindTemplate(templateList, text.Text, doc.Source.Sender);
+            if (template is null && rule is not null)
                 return NotInvoiceBy(rule);
 
             if (text.NeedsOcr)
                 return new ProcessingResult(ProcessingStatus.NeedsOcr, null, null, ["Document has no text layer; OCR is not implemented yet."], DateTimeOffset.UtcNow);
 
-            var template = TemplateEngine.FindTemplate(templateList, text.Text, doc.Source.Sender);
             if (template is null)
                 return new ProcessingResult(ProcessingStatus.NeedsTemplate, null, null, ["No template matches this document."], DateTimeOffset.UtcNow);
 

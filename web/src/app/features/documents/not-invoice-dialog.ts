@@ -46,7 +46,7 @@ export interface NotInvoiceChoice {
                    aria-label="Subject text" />
           }
 
-          <p class="hint muted">Mails with an e-invoice (ZUGFeRD / XRechnung) are always read as invoices. Rules are listed under Rules.</p>
+          <p class="hint muted">Mails with an e-invoice (ZUGFeRD / XRechnung) or a PDF a template matches are always read as invoices. Rules are listed under Rules.</p>
           <footer>
             <button type="button" class="secondary" (click)="close()">Cancel</button>
             <button type="submit">Mark as not an invoice</button>
