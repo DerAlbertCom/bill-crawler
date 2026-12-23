@@ -37,14 +37,29 @@ public sealed class OpenAiCompatibleAiClient : IAiClient
             ? (ChatMessage)new UserChatMessage(m.Text)
             : new AssistantChatMessage(m.Text)));
 
-        var completion = await _client.CompleteChatAsync(messages, new ChatCompletionOptions
+        ClientResult<ChatCompletion> completion;
+        try
         {
-            MaxOutputTokenCount = _options.MaxTokens,
-            ResponseFormat = ChatResponseFormat.CreateJsonSchemaFormat(
-                request.SchemaName,
-                BinaryData.FromString(request.JsonSchema),
-                jsonSchemaIsStrict: true),
-        }, ct);
+            completion = await _client.CompleteChatAsync(messages, new ChatCompletionOptions
+            {
+                MaxOutputTokenCount = _options.MaxTokens,
+                ResponseFormat = ChatResponseFormat.CreateJsonSchemaFormat(
+                    request.SchemaName,
+                    BinaryData.FromString(request.JsonSchema),
+                    jsonSchemaIsStrict: true),
+            }, ct);
+        }
+        catch (ClientResultException ex)
+        {
+            throw new AiException(ex.Status switch
+            {
+                401 or 403 => $"{Description}: the provider rejected Ai:ApiKey.",
+                404 => $"{Description}: model '{_options.Model}' or endpoint not found. Check Ai:Model and Ai:BaseUrl.",
+                429 => $"{Description}: rate limit reached; try again later.",
+                0 => $"{Description}: could not reach the provider: {ex.Message}",
+                _ => $"{Description}: provider error {ex.Status}: {ex.Message}",
+            }, ex);
+        }
 
         var result = completion.Value;
         if (result.FinishReason == ChatFinishReason.Length)

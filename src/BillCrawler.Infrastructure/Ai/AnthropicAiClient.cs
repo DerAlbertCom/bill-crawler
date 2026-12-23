@@ -1,6 +1,7 @@
 using BillCrawler.Core.Shared.Ai;
 using System.Text.Json;
 using Anthropic;
+using Anthropic.Exceptions;
 using Anthropic.Models.Beta.Messages;
 using Microsoft.Extensions.Options;
 
@@ -9,6 +10,12 @@ namespace BillCrawler.Infrastructure.Ai;
 /// <summary>Claude via the official Anthropic SDK, with structured JSON output.</summary>
 public sealed class AnthropicAiClient : IAiClient
 {
+    /// <summary>
+    /// Models that accept server-side refusal fallbacks (beta <c>server-side-fallback-2026-07-01</c>).
+    /// Others, such as Claude Haiku 5.5, reject the parameter, so it is only sent to these.
+    /// </summary>
+    private static readonly HashSet<string> FallbackModels = ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"];
+
     private readonly AnthropicClient _client;
     private readonly AiOptions _options;
 
@@ -32,21 +39,58 @@ public sealed class AnthropicAiClient : IAiClient
                 : new BetaAssistantMessageParam { Content = m.Text })
             .ToList();
 
-        var response = await _client.Beta.Messages.Create(new MessageCreateParams
+        var withFallback = FallbackModels.Contains(_options.Model);
+        var parameters = new MessageCreateParams
         {
             Model = _options.Model,
             MaxTokens = _options.MaxTokens,
             System = request.SystemPrompt,
             Messages = messages,
-            // If a safety classifier declines, the API re-serves the request with its recommended fallback model.
-            Betas = ["server-side-fallback-2026-07-01"],
-            Fallbacks = new Default(),
             OutputConfig = new BetaOutputConfig
             {
                 Effort = ParseEffort(_options.Effort),
                 Format = new BetaJsonOutputFormat { Schema = schema },
             },
-        }, ct);
+        };
+        if (withFallback)
+        {
+            // If a safety classifier declines, the API re-serves the request with its recommended fallback model.
+            parameters = parameters with
+            {
+                Betas = ["server-side-fallback-2026-07-01"],
+                Fallbacks = new Default(),
+            };
+        }
+
+        BetaMessage response;
+        try
+        {
+            response = await _client.Beta.Messages.Create(parameters, ct);
+        }
+        catch (AnthropicNotFoundException ex)
+        {
+            throw new AiException($"Claude model '{_options.Model}' was not found. Check Ai:Model (e.g. claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5).", ex);
+        }
+        catch (AnthropicUnauthorizedException ex)
+        {
+            throw new AiException("Claude rejected the credentials. Set Ai:ApiKey or ANTHROPIC_API_KEY, or run `ant auth login`.", ex);
+        }
+        catch (AnthropicRateLimitException ex)
+        {
+            throw new AiException("Claude rate limit reached; try again later.", ex);
+        }
+        catch (AnthropicBadRequestException ex)
+        {
+            throw new AiException($"Claude rejected the request: {ex.Message}", ex);
+        }
+        catch (AnthropicServiceException ex)
+        {
+            throw new AiException($"Claude API error: {ex.Message}", ex);
+        }
+        catch (AnthropicIOException ex)
+        {
+            throw new AiException($"Could not reach the Claude API: {ex.Message}", ex);
+        }
 
         if (response.StopReason == "refusal")
             throw new AiException(response.StopDetails is { } details && details.TryPickRefusal(out var refusal)
