@@ -107,9 +107,11 @@ Rules:
      vendor's domain incl. subdomains, received 1 day before to 7 days after the invoice date, closest wins;
      `NotificationMailMatcher`). Each added file keeps its `origin` (`portal:{name}:{invoice-id}`) in `meta.json`,
      so a rerun adds nothing. Without such a mail the PDF is stored as its own `portal@{domain}` item.
-   - **Portals without login.** Some vendors link a public invoice page in their mail (Paddle: `my.paddle.com/receipt/…`,
-     no PDF offered). Such a crawler sets `NeedsLogin = false`, reads the link from the stored mail, prints the page to
-     PDF with Chromium and names that mail in `PortalDownload.Mail`, so the PDF lands in exactly that mail.
+   - **Portals without login.** Some vendors link a public invoice in their mail: a page without PDF (Paddle:
+     `my.paddle.com/receipt/…`) or the PDF itself (EasyPark: `epic-api.easyparksystem.net/…/receipt.pdf`). Such a
+     crawler derives from `MailLinkCrawler` (`NeedsLogin = false`): it finds the link in each stored vendor mail without
+     a file from the portal yet, then prints the page to PDF with Chromium (Paddle) or downloads the PDF (EasyPark), and
+     names that mail in `PortalDownload.Mail`, so the PDF lands in exactly that mail.
      These need no person at hand, so a mail fetch runs them right away for the mails it has just stored
      (`PlaywrightPortalRunner.RunForMailsAsync`, phase `portals` of the API's fetch job, and after `mail fetch` in
      the CLI), only for mails from the portal's vendor domain. A failing portal is logged and does not fail the fetch.
@@ -163,7 +165,7 @@ AI-written regexes run with a 1 s timeout. Invoice XML is parsed with DTDs prohi
 - OCR for scans (images and image-only PDFs, status `NeedsOcr`), e.g. Tesseract in Infrastructure.
 - More portal crawlers (`IPortalCrawler` implementations; congstar is the first).
 - Running the portals automatically after a mail fetch or on a time-based schedule (deferred: manual for now).
-- Links in mail bodies ("download your invoice") → follow them with Playwright (done for Paddle; more vendors as
+- Links in mail bodies ("download your invoice") → follow them with Playwright (done for Paddle and EasyPark; more vendors as
   crawlers).
 - Undoing a wrong receipt join from the UI (for now: remove `joinedTo` from the receipt's `meta.json`).
 - Rendering mails and web pages to archive PDFs.
