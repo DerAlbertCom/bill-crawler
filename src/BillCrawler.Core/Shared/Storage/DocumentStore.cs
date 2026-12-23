@@ -31,7 +31,9 @@ public sealed class StorageOptions
 }
 
 /// <summary>A file a source hands to the store.</summary>
-public sealed record IncomingFile(string FileName, string ContentType, byte[] Content);
+/// <param name="Origin">Where the file came from when it is added to another source's item, e.g.
+/// <c>portal:congstar:7699540283</c> for a portal PDF filed under its notification mail. Null for the item's own files.</param>
+public sealed record IncomingFile(string FileName, string ContentType, byte[] Content, string? Origin = null);
 
 public interface IDocumentStore
 {
@@ -40,6 +42,13 @@ public interface IDocumentStore
 
     /// <summary>Saves all files of one source item into its own folder.</summary>
     Task<IReadOnlyList<CollectedDocument>> SaveAsync(SourceInfo source, IReadOnlyList<IncomingFile> files, CancellationToken ct = default);
+
+    /// <summary>
+    /// Adds files to an item that <see cref="Exists"/>, e.g. an invoice PDF downloaded from a portal to the mail that
+    /// announced it, so both show as one entry. Names already in the item get a suffix.
+    /// </summary>
+    Task<IReadOnlyList<CollectedDocument>> AddFilesAsync(SourceInfo source, IReadOnlyList<IncomingFile> files, CancellationToken ct = default) =>
+        throw new NotSupportedException($"{GetType().Name} cannot add files to a stored item.");
 
     IAsyncEnumerable<CollectedDocument> ListAsync(CancellationToken ct = default);
 

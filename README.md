@@ -58,8 +58,30 @@ Template learning sends the invoice text to the configured provider.
 
 ## Portals (Playwright)
 
-Portal crawlers implement `IPortalCrawler` in `src/BillCrawler.Infrastructure/Portals`. Install the browser once:
+Portal crawlers implement `IPortalCrawler` in `src/BillCrawler.Infrastructure/Portals`. The first run installs
+the Chromium that matches the Playwright version on its own; to do it ahead of time:
 
 ```bash
 pwsh src/BillCrawler.Cli/bin/Debug/net11.0/playwright.ps1 install chromium
 ```
+
+Credentials go in user secrets (`dotnet user-secrets set "Portals:congstar:Username" "…"` and `…:Password` in
+`src/BillCrawler.Cli`) or `BILLCRAWLER_Portals__congstar__Username`. The browser session is kept per portal in
+`{data}/auth/portal-{name}.json`, so a login (and any second factor) is not needed on every run.
+
+```bash
+dotnet run --project src/BillCrawler.Cli -- portals list
+dotnet run --project src/BillCrawler.Cli -- portals record congstar          # visible browser, traffic to {data}/portals/recordings/*.har
+dotnet run --project src/BillCrawler.Cli -- portals run congstar --since 2026-01-01 --headed --verbose
+```
+
+A downloaded PDF is filed under the stored mail that announced it (sender in the portal's vendor domain, received
+from one day before to seven days after the invoice date), so mail and PDF are one entry. Without such a mail it is
+stored as its own `portal@{domain}` item.
+
+`portals record` is for writing a new crawler: log in by hand, open the invoice list, download one invoice, close the
+window. The HAR shows the requests the crawler has to repeat. It holds session cookies and personal data: keep it local.
+
+| Portal | Notes |
+|---|---|
+| `congstar` | No public API; invoice mails carry no PDF. Logs in via the browser form at `sso.congstar.de` (Keycloak), with an SMS code asked on the console, then reads the site's JSON API (`/customer-bills-api/v2/bills`, `/v2/pdf/{id}`). The session lasts about an hour, so most runs need a new SMS code. |

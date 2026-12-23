@@ -33,7 +33,8 @@ public sealed record CollectedDocument(
     string FileName,
     string ContentType,
     DocumentKind Kind,
-    SourceInfo Source)
+    SourceInfo Source,
+    string? Origin = null)
 {
     public static DocumentKind KindFromFileName(string fileName, string? contentType = null)
     {
