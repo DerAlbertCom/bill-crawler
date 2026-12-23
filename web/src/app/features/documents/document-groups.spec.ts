@@ -13,6 +13,8 @@ function doc(groupId: string, fileName: string, kind: DocumentItem['kind'], stat
     receivedAt: '2026-12-14T10:00:00Z',
     status,
     templateId: null,
+    ruleId: null,
+    mark: null,
     invoice: gross == null ? null : ({ grossAmount: gross, invoiceNumber: `${kind}-${gross}` } as DocumentItem['invoice']),
   };
 }
@@ -40,5 +42,22 @@ describe('groupDocuments', () => {
     ]);
 
     expect(group.documents[0].fileName).toBe('Invoice.pdf');
+  });
+});
+
+describe('groupDocuments with not-an-invoice marks', () => {
+  it('shows a mail as not an invoice while a rule marked its attachment and the body is unread', () => {
+    const pdf = { ...doc('n', 'Angebot.pdf', 'Pdf', 'NotInvoice'), ruleId: 'domain-spiegel-de' };
+    const [group] = groupDocuments([doc('n', 'message.mail.html', 'MailBody', 'New'), pdf]);
+    expect(group.status).toBe('NotInvoice');
+    expect(group.ruleId).toBe('domain-spiegel-de');
+  });
+
+  it('keeps a mail with a parsed file parsed', () => {
+    const [group] = groupDocuments([
+      doc('p', 'message.mail.html', 'MailBody', 'NotInvoice'),
+      doc('p', 'Rechnung.xml', 'EInvoiceXml', 'Parsed', 10),
+    ]);
+    expect(group.status).toBe('Parsed');
   });
 });

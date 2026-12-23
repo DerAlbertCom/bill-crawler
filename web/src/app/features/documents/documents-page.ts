@@ -5,29 +5,34 @@ import { DocumentItem, ProcessingStatus, errorMessage } from '../../shared/model
 import { DocumentsApi } from './documents.api';
 import { DocumentGroup, groupDocuments } from './document-groups';
 import { DocumentViewer } from './document-viewer';
+import { NotInvoiceChoice, NotInvoiceDialog } from './not-invoice-dialog';
 
 @Component({
   selector: 'app-documents-page',
-  imports: [CurrencyPipe, DatePipe, DocumentViewer],
+  imports: [CurrencyPipe, DatePipe, DocumentViewer, NotInvoiceDialog],
   templateUrl: './documents-page.html',
   styleUrl: './documents-page.scss',
 })
 export class DocumentsPage {
   private readonly api = inject(DocumentsApi);
 
-  protected readonly statuses: ProcessingStatus[] = ['Parsed', 'NeedsTemplate', 'ParseFailed', 'NeedsOcr', 'New'];
+  protected readonly statuses: ProcessingStatus[] = ['Parsed', 'NeedsTemplate', 'ParseFailed', 'NeedsOcr', 'New', 'NotInvoice'];
   protected readonly documents = signal<DocumentItem[]>([]);
   protected readonly filter = signal<ProcessingStatus | null>(null);
   protected readonly busy = signal<string | null>(null);
   protected readonly message = signal<{ text: string; error: boolean } | null>(null);
   protected readonly viewing = signal<{ documents: DocumentItem[]; start: number } | null>(null);
+  protected readonly marking = signal<DocumentGroup | null>(null);
 
   /** One entry per mail (or other source item), so a mail with PDF, XML and body counts once. */
   protected readonly groups = computed(() => groupDocuments(this.documents()));
 
+  /** Everything except what is not an invoice; those only show under their own filter. */
+  protected readonly invoiceGroups = computed(() => this.groups().filter((g) => g.status !== 'NotInvoice'));
+
   protected readonly visible = computed(() => {
     const f = this.filter();
-    return f ? this.groups().filter((g) => g.status === f) : this.groups();
+    return f ? this.groups().filter((g) => g.status === f) : this.invoiceGroups();
   });
 
   protected readonly counts = computed(() => {
@@ -58,6 +63,33 @@ export class DocumentsPage {
   /** Only while the mail has no invoice yet: once one file is parsed, the others need no template. */
   protected canLearn(g: DocumentGroup, d: DocumentItem) {
     return g.status !== 'Parsed' && (d.status === 'NeedsTemplate' || d.status === 'ParseFailed');
+  }
+
+  /** A mail that has no invoice yet can be marked as not being one. */
+  protected canMarkNotInvoice(g: DocumentGroup) {
+    return g.status !== 'Parsed' && g.status !== 'NotInvoice';
+  }
+
+  protected async markNotInvoice({ group, rule }: NotInvoiceChoice) {
+    await this.run('Marking as not an invoice', async () => {
+      const r = await firstValueFrom(this.api.markNotInvoice(group.documents[0].id, rule));
+      await firstValueFrom(this.api.process());
+      this.documents.set(await firstValueFrom(this.api.list()));
+      return r.rule
+        ? `Marked as not an invoice. Rule "${r.rule.id}" saved; it also marked ${r.alsoMatched} file(s) of other mails.`
+        : 'Marked as not an invoice.';
+    });
+  }
+
+  protected async markInvoice(group: DocumentGroup) {
+    await this.run('Marking as invoice', async () => {
+      await firstValueFrom(this.api.markInvoice(group.documents[0].id));
+      await firstValueFrom(this.api.process());
+      this.documents.set(await firstValueFrom(this.api.list()));
+      return group.ruleId
+        ? `Marked as an invoice; rule "${group.ruleId}" no longer applies to this mail.`
+        : 'Marked as an invoice.';
+    });
   }
 
   protected async reload() {

@@ -1,7 +1,13 @@
 /** Mirrors the API contracts of BillCrawler.Core. */
 
-/** Covered: not parsed itself, but another file of the same mail provided the invoice. */
-export type ProcessingStatus = 'New' | 'Parsed' | 'NeedsTemplate' | 'NeedsOcr' | 'ParseFailed' | 'Covered';
+/**
+ * Covered: not parsed itself, but another file of the same mail provided the invoice.
+ * NotInvoice: marked by the user or by a not-an-invoice rule (newsletter, shipping notice, …).
+ */
+export type ProcessingStatus = 'New' | 'Parsed' | 'NeedsTemplate' | 'NeedsOcr' | 'ParseFailed' | 'Covered' | 'NotInvoice';
+
+/** A decision the user made; processing keeps it. */
+export type UserMark = 'NotInvoice' | 'Invoice';
 
 export type DocumentKind = 'Pdf' | 'Image' | 'MailBody' | 'Html' | 'EInvoiceXml' | 'Unknown';
 
@@ -31,6 +37,28 @@ export interface DocumentItem {
   status: ProcessingStatus;
   templateId: string | null;
   invoice: InvoiceData | null;
+  /** The not-an-invoice rule that set NotInvoice. */
+  ruleId: string | null;
+  mark: UserMark | null;
+}
+
+/** All set conditions must match; the domain includes its subdomains. */
+export interface RuleConditions {
+  sender: string | null;
+  senderDomain: string | null;
+  subjectContains: string | null;
+}
+
+export interface NotInvoiceRule extends RuleConditions {
+  id: string;
+  createdAt: string;
+  learnedFrom: string | null;
+}
+
+export interface MarkNotInvoiceResult {
+  marked: number;
+  rule: NotInvoiceRule | null;
+  alsoMatched: number;
 }
 
 export interface FieldRule {

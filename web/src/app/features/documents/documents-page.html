@@ -19,7 +19,7 @@
 }
 
 <nav class="filters">
-  <button class="chip" [class.active]="filter() === null" (click)="filter.set(null)">All ({{ groups().length }})</button>
+  <button class="chip" [class.active]="filter() === null" (click)="filter.set(null)">All ({{ invoiceGroups().length }})</button>
   @for (s of statuses; track s) {
     @if (counts().get(s); as n) {
       <button class="chip" [class.active]="filter() === s" [attr.data-status]="s" (click)="filter.set(s)">{{ s }} ({{ n }})</button>
@@ -68,6 +68,12 @@
           @if (g.invoice?.origin; as origin) {
             <div class="muted">{{ origin }}</div>
           }
+          @if (g.status === 'NotInvoice') {
+            <div class="muted">{{ g.mark === 'NotInvoice' ? 'marked by you' : 'rule: ' + g.ruleId }}</div>
+            <button class="small link" (click)="markInvoice(g)" [disabled]="busy()">Is an invoice</button>
+          } @else if (canMarkNotInvoice(g)) {
+            <div><button class="small link" (click)="marking.set(g)" [disabled]="busy()">Not an invoice</button></div>
+          }
         </td>
         <td>{{ g.invoice?.vendorName }}</td>
         <td>{{ g.invoice?.invoiceNumber }}</td>
@@ -93,6 +99,8 @@
     </tfoot>
   }
 </table>
+
+<app-not-invoice-dialog [group]="marking()" (closed)="marking.set(null)" (confirmed)="markNotInvoice($event)" />
 
 <app-document-viewer
   [documents]="viewing()?.documents ?? []"

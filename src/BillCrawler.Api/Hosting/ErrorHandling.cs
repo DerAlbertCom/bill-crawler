@@ -13,7 +13,7 @@ public sealed class KnownExceptionHandler(IProblemDetailsService problems) : IEx
         {
             KeyNotFoundException => StatusCodes.Status404NotFound,
             MailNotSignedInException => StatusCodes.Status409Conflict,
-            InvalidOperationException => StatusCodes.Status400BadRequest,
+            InvalidOperationException or ArgumentException => StatusCodes.Status400BadRequest,
             AiException => StatusCodes.Status502BadGateway,
             _ => 0,
         };

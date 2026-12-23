@@ -76,12 +76,27 @@ public enum ProcessingStatus
     ParseFailed,
     /// <summary>Not parsed itself, but another file of the same source item (e.g. the mail's PDF) provided the invoice.</summary>
     Covered,
+    /// <summary>Not an invoice (newsletter, shipping notice, …): marked by the user or by a not-an-invoice rule.</summary>
+    NotInvoice,
+}
+
+/// <summary>A decision the user made about a source item; processing keeps it.</summary>
+public enum UserMark
+{
+    /// <summary>The user said the item is not an invoice. Processing leaves it alone.</summary>
+    NotInvoice,
+    /// <summary>The user said the item is an invoice: not-an-invoice rules don't apply to it.</summary>
+    Invoice,
 }
 
 /// <summary>Processing state stored next to a document.</summary>
+/// <param name="RuleId">The not-an-invoice rule that set <see cref="ProcessingStatus.NotInvoice"/>.</param>
+/// <param name="Mark">The user's own decision, kept across reprocessing.</param>
 public sealed record ProcessingResult(
     ProcessingStatus Status,
     string? TemplateId,
     InvoiceData? Invoice,
     IReadOnlyList<string> Messages,
-    DateTimeOffset ProcessedAt);
+    DateTimeOffset ProcessedAt,
+    string? RuleId = null,
+    UserMark? Mark = null);
