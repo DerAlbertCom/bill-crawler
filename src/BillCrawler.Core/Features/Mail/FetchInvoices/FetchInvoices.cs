@@ -1,4 +1,5 @@
 using System.Text;
+using BillCrawler.Core.Shared.Classification;
 using BillCrawler.Core.Shared.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -6,7 +7,7 @@ using Microsoft.Extensions.Options;
 namespace BillCrawler.Core.Features.Mail.FetchInvoices;
 
 /// <summary>
-/// Slice: scan the mailbox for received invoice mails and store their PDF, image and e-invoice XML attachments plus
+/// Slice: scan the mailbox for received invoice mails (invoice keywords, or a <see cref="CollectRule"/>) and store their PDF, image and e-invoice XML attachments plus
 /// the mail body. Mails the mailbox sent itself are ignored; mails already stored are skipped, so the fetch can run
 /// again and again.
 /// <para>
@@ -48,6 +49,7 @@ public static class FetchInvoices
         IMailboxClient mailbox,
         IDocumentStore store,
         IMailFetchStateStore stateStore,
+        ICollectRuleStore collectRules,
         IOptions<MailFetchOptions> options,
         TimeProvider time,
         ILogger<Handler> logger) : IHandler
@@ -60,6 +62,7 @@ public static class FetchInvoices
         public async Task<Result> HandleAsync(Command command, IProgress<Progress>? progress, CancellationToken ct)
         {
             var keywords = options.Value.Keywords;
+            var collect = await collectRules.ListAsync(ct);
             var state = await stateStore.GetAsync(ct);
             var since = command.Since ?? state?.ScannedThrough ?? time.GetUtcNow().AddDays(-options.Value.DefaultLookbackDays);
             // A run moves the "scanned through" mark only when it starts inside the range that is already scanned
@@ -135,7 +138,7 @@ public static class FetchInvoices
                 var attachments = mail.HasAttachments
                     ? (await mailbox.ListAttachmentsAsync(mail.Id, ct)).Where(InvoiceMailRules.IsInvoiceAttachment).ToList()
                     : [];
-                if (!InvoiceMailRules.IsCandidate(keywords, mail, attachments))
+                if (!InvoiceMailRules.IsCandidate(keywords, mail, attachments) && CollectRule.FindMatch(collect, source) is null)
                     return;
 
                 if (command.DryRun)

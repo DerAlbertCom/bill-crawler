@@ -42,6 +42,16 @@ public class TemplateEngineTests
     };
 
     [Fact]
+    public void The_template_s_document_type_goes_into_the_result()
+    {
+        Assert.Null(TemplateEngine.Parse(Template(), Invoice).Invoice.DocumentType);
+
+        var statement = Template();
+        statement.DocumentType = BillCrawler.Core.Shared.Storage.DocumentType.Statement;
+        Assert.Equal(BillCrawler.Core.Shared.Storage.DocumentType.Statement, TemplateEngine.Parse(statement, Invoice).Invoice.DocumentType);
+    }
+
+    [Fact]
     public void Parse_reads_all_fields()
     {
         var result = TemplateEngine.Parse(Template(), Invoice);

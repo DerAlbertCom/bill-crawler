@@ -1,9 +1,11 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import {
+  CollectRule,
   DocumentItem,
   DocumentSearch,
   DocumentSearchResult,
+  DocumentType,
   LearnResult,
   MailFetchJob,
   MailFetchState,
@@ -84,5 +86,17 @@ export class DocumentsApi {
 
   deleteRule(id: string) {
     return this.http.delete<{ reset: number }>(`/api/rules/${encodeURIComponent(id)}`);
+  }
+
+  collectRules() {
+    return this.http.get<CollectRule[]>('/api/rules/collect');
+  }
+
+  addCollectRule(rule: RuleConditions & { documentType: DocumentType | null }) {
+    return this.http.post<CollectRule>('/api/rules/collect', rule);
+  }
+
+  deleteCollectRule(id: string) {
+    return this.http.delete<void>(`/api/rules/collect/${encodeURIComponent(id)}`);
   }
 }

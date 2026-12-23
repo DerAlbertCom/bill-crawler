@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using BillCrawler.Core.Features.Mail;
 using BillCrawler.Core.Features.Mail.FetchInvoices;
+using BillCrawler.Core.Shared.Classification;
 using BillCrawler.Core.Shared.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -138,17 +139,39 @@ public class FetchInvoicesTests
         Assert.Equal("Bestellungen", Assert.Single(store.Saved).Folder);
     }
 
+    [Fact]
+    public async Task A_collect_rule_collects_mails_without_invoice_keywords()
+    {
+        var overview = Mail("1", "Q-Park Übersicht der Parkvorgänge November 2026", Now.AddHours(-3)) with { Sender = "noreply@q-park.com" };
+        var otherSubject = Mail("2", "Q-Park Newsletter", Now.AddHours(-2)) with { Sender = "noreply@q-park.com" };
+        var otherSender = Mail("3", "Übersicht der Parkvorgänge", Now.AddHours(-1));
+        var rule = new CollectRule("q-park", null, "q-park.com", "Übersicht der Parkvorgänge", DocumentType.Statement, Now);
+        var (handler, store, _, _) = Create([overview, otherSubject, otherSender], rule);
+
+        var result = await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
+
+        Assert.Equal(1, result.Saved);
+        Assert.Equal([overview.Subject], store.Saved.Select(s => s.Subject));
+    }
+
     private static MailSummary Mail(string id, string subject, DateTimeOffset receivedAt) =>
         new(id, $"<{id}@vendor.de>", "billing@vendor.de", subject, null, receivedAt, false);
 
-    private static (FetchInvoices.Handler, RecordingStore, MemoryState, FakeMailbox) Create(MailSummary[] mails)
+    private static (FetchInvoices.Handler, RecordingStore, MemoryState, FakeMailbox) Create(MailSummary[] mails, params CollectRule[] collectRules)
     {
         var store = new RecordingStore();
         var state = new MemoryState();
         var mailbox = new FakeMailbox(mails);
-        var handler = new FetchInvoices.Handler(mailbox, store, state, Options.Create(new MailFetchOptions()), new FixedTime(Now),
+        var handler = new FetchInvoices.Handler(mailbox, store, state, new FixedCollectRules(collectRules), Options.Create(new MailFetchOptions()), new FixedTime(Now),
             NullLogger<FetchInvoices.Handler>.Instance);
         return (handler, store, state, mailbox);
+    }
+
+    private sealed class FixedCollectRules(IReadOnlyList<CollectRule> rules) : ICollectRuleStore
+    {
+        public Task<IReadOnlyList<CollectRule>> ListAsync(CancellationToken ct = default) => Task.FromResult(rules);
+        public Task SaveAsync(CollectRule rule, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> DeleteAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
