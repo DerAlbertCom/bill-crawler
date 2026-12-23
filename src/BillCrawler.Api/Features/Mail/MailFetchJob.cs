@@ -20,6 +20,7 @@ public enum MailFetchJobState
 /// <param name="Progress">0–1, the share of the time span from <paramref name="Since"/> to the start of the run that is scanned. Mail is not spread evenly, so it is an estimate.</param>
 /// <param name="Phase"><c>fetching</c>, <c>portals</c> (invoices linked in the new mails, e.g. Paddle) or <c>processing</c>.</param>
 /// <param name="FromPortals">Invoices the login-free portals downloaded for the new mails.</param>
+/// <param name="CollectRuleId">Set when the run only scans the mails of one collect rule's sender.</param>
 public sealed record MailFetchJobStatus(
     MailFetchJobState State,
     string Phase,
@@ -34,7 +35,8 @@ public sealed record MailFetchJobStatus(
     double Progress,
     string? Error,
     int SkippedInFolders = 0,
-    int FromPortals = 0);
+    int FromPortals = 0,
+    string? CollectRuleId = null);
 
 /// <summary>
 /// Runs a mail fetch in the background, batch after batch until the mailbox is scanned through, then processes the
@@ -60,8 +62,9 @@ public sealed class MailFetchJob(
     }
 
     /// <summary>Starts a run; throws <see cref="MailFetchRunningException"/> while one is running here or in the CLI.</summary>
-    /// <param name="since">Null: new mail since the last fetch.</param>
-    public MailFetchJobStatus Start(DateTimeOffset? since)
+    /// <param name="since">Null: new mail since the last fetch (with a collect rule: the default look-back).</param>
+    /// <param name="collectRuleId">Only the mails from this collect rule's sender or domain.</param>
+    public MailFetchJobStatus Start(DateTimeOffset? since, string? collectRuleId = null)
     {
         lock (_lock)
         {
@@ -70,12 +73,13 @@ public sealed class MailFetchJob(
             var held = fetchLock.TryAcquire() ?? throw new MailFetchRunningException();
             _cancel?.Dispose();
             _cancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
-            _status = new MailFetchJobStatus(MailFetchJobState.Running, "fetching", since is null, since, time.GetUtcNow(), null, 0, 0, 0, null, 0, null);
+            _status = new MailFetchJobStatus(MailFetchJobState.Running, "fetching", since is null && collectRuleId is null, since, time.GetUtcNow(),
+                null, 0, 0, 0, null, 0, null, CollectRuleId: collectRuleId);
             var ct = _cancel.Token;
             _ = Task.Run(async () =>
             {
                 using (held)
-                    await RunAsync(since, ct);
+                    await RunAsync(since, collectRuleId, ct);
             }, CancellationToken.None);
             return _status;
         }
@@ -90,7 +94,7 @@ public sealed class MailFetchJob(
         }
     }
 
-    private async Task RunAsync(DateTimeOffset? since, CancellationToken ct)
+    private async Task RunAsync(DateTimeOffset? since, string? collectRuleId, CancellationToken ct)
     {
         var fetch = services.GetRequiredService<Fetch.Handler>();
         int scanned = 0, saved = 0, known = 0, skipped = 0;
@@ -112,7 +116,7 @@ public sealed class MailFetchJob(
                         Progress = Estimate(s, p.ScannedThrough),
                     });
                 });
-                var result = await fetch.HandleAsync(new Fetch.Command(from, BatchSize), progress, ct);
+                var result = await fetch.HandleAsync(new Fetch.Command(from, BatchSize, CollectRuleId: collectRuleId), progress, ct);
                 scanned += result.Scanned;
                 saved += result.Saved;
                 known += result.AlreadyStored;

@@ -1,68 +1,35 @@
 import { DatePipe } from '@angular/common';
 import { Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { CollectRule, DocumentType, NotInvoiceRule, errorMessage } from '../../shared/models';
+import { CollectRule, NotInvoiceRule, errorMessage } from '../../shared/models';
 import { DocumentsApi } from '../documents/documents.api';
+import { RuleDialog, RuleDialogRequest, RuleDialogResult } from './rule-dialog';
 
 @Component({
   selector: 'app-rules-page',
-  imports: [DatePipe],
+  imports: [DatePipe, RouterLink, RuleDialog],
   template: `
     @if (message(); as m) {
       <p class="notice" [class.error]="m.error">{{ m.text }}</p>
     }
 
-    <h2>Collect rules</h2>
+    <header class="head">
+      <h2>Collect rules</h2>
+      <button class="small" (click)="open('collect', null)" [disabled]="busy()">
+        Add collect rule
+      </button>
+    </header>
     <p class="muted">
       Mails are collected when subject, preview or attachment name holds an invoice word
       ("Rechnung", "Beleg", …). A collect rule also collects mails without one, e.g. a monthly
       overview of parking sessions. Rules are stored in
-      <code>rules/collect.json</code>. They apply to the next mail fetch; to collect older mails
-      like it, fetch from a start date.
+      <code>rules/collect.json</code> and apply to every mail fetch; "Fetch older mails" collects
+      the sender's earlier mails.
     </p>
-    <form class="add" (submit)="add($event)">
-      <label
-        >Sender domain
-        <input
-          type="text"
-          [value]="domain()"
-          (input)="domain.set(value($event))"
-          placeholder="q-park.com"
-      /></label>
-      <label
-        >or sender
-        <input
-          type="text"
-          [value]="sender()"
-          (input)="sender.set(value($event))"
-          placeholder="noreply@q-park.com"
-      /></label>
-      <label
-        >Subject contains
-        <input
-          type="text"
-          class="wide"
-          [value]="subject()"
-          (input)="subject.set(value($event))"
-          placeholder="Übersicht der Parkvorgänge (optional)"
-      /></label>
-      <label
-        >Type
-        <select [value]="type()" (change)="type.set(value($event))">
-          <option value="">unknown</option>
-          <option value="Statement">Statement (overview of a period)</option>
-          <option value="Invoice">Invoice</option>
-          <option value="Receipt">Receipt</option>
-        </select>
-      </label>
-      <button
-        type="submit"
-        class="small"
-        [disabled]="busy() || (!domain().trim() && !sender().trim())"
-      >
-        Add rule
-      </button>
-    </form>
+    @if (collectError(); as e) {
+      <p class="notice error">Collect rules could not be loaded: {{ e }}</p>
+    }
     <table>
       <thead>
         <tr>
@@ -83,6 +50,12 @@ import { DocumentsApi } from '../documents/documents.api';
             <td>{{ r.documentType ?? '—' }}</td>
             <td>{{ r.createdAt | date: 'dd.MM.yyyy' }}</td>
             <td class="num">
+              <a class="button small secondary" routerLink="/mail" [queryParams]="{ rule: r.id }"
+                >Fetch older mails</a
+              >
+              <button class="small secondary" (click)="open('collect', r)" [disabled]="busy()">
+                Edit
+              </button>
               <button class="small secondary" (click)="deleteCollect(r)" [disabled]="busy()">
                 Delete
               </button>
@@ -96,13 +69,19 @@ import { DocumentsApi } from '../documents/documents.api';
       </tbody>
     </table>
 
-    <h2>Not-an-invoice rules</h2>
+    <header class="head">
+      <h2>Not-an-invoice rules</h2>
+      <button class="small" (click)="open('notInvoice', null)" [disabled]="busy()">Add rule</button>
+    </header>
     <p class="muted">
-      Mails matching a rule are marked as not an invoice and need no template. Rules are created
-      with "Not an invoice" on the Documents page and stored in
-      <code>rules/not-invoice.json</code> in the data directory. Deleting a rule sends the mails it
-      marked back to processing; mails you marked yourself stay marked.
+      Mails matching a rule are marked as not an invoice and need no template. Rules are usually
+      created with "Not an invoice" on the Documents page and stored in
+      <code>rules/not-invoice.json</code> in the data directory. Changing or deleting a rule sends
+      the mails it marked back to processing; mails you marked yourself stay marked.
     </p>
+    @if (rulesError(); as e) {
+      <p class="notice error">Not-an-invoice rules could not be loaded: {{ e }}</p>
+    }
     <table>
       <thead>
         <tr>
@@ -121,6 +100,9 @@ import { DocumentsApi } from '../documents/documents.api';
             <td>{{ r.subjectContains ?? '—' }}</td>
             <td>{{ r.createdAt | date: 'dd.MM.yyyy' }}</td>
             <td class="num">
+              <button class="small secondary" (click)="open('notInvoice', r)" [disabled]="busy()">
+                Edit
+              </button>
               <button class="small secondary" (click)="delete(r)" [disabled]="busy()">
                 Delete
               </button>
@@ -133,42 +115,34 @@ import { DocumentsApi } from '../documents/documents.api';
         }
       </tbody>
     </table>
+
+    <app-rule-dialog
+      [request]="dialog()"
+      [busy]="busy()"
+      [error]="dialogError()"
+      (confirmed)="save($event)"
+      (closed)="dialog.set(null)"
+    />
   `,
   styles: `
     code {
       font-size: 0.85rem;
     }
-    .num {
-      text-align: right;
+    .head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
     }
-    h2 + p {
-      margin-top: 0;
-    }
-    h2:not(:first-of-type) {
+    .head:not(:first-of-type) {
       margin-top: 2rem;
     }
-    .add {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem 1rem;
-      align-items: end;
-      margin-bottom: 0.75rem;
+    .num {
+      text-align: right;
+      white-space: nowrap;
     }
-    .add label {
-      display: flex;
-      flex-direction: column;
-      gap: 0.15rem;
-      font-size: 0.85rem;
-    }
-    .add input,
-    .add select {
-      font: inherit;
-      padding: 0.25rem 0.4rem;
-      border: 1px solid var(--border);
-      border-radius: 4px;
-    }
-    .add input.wide {
-      min-width: 18rem;
+    .num > * + * {
+      margin-left: 0.4rem;
     }
   `,
 })
@@ -176,52 +150,80 @@ export class RulesPage {
   private readonly api = inject(DocumentsApi);
   protected readonly rules = signal<NotInvoiceRule[]>([]);
   protected readonly collectRules = signal<CollectRule[]>([]);
+  protected readonly rulesError = signal<string | null>(null);
+  protected readonly collectError = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly message = signal<{ text: string; error: boolean } | null>(null);
 
-  protected readonly domain = signal('');
-  protected readonly sender = signal('');
-  protected readonly subject = signal('');
-  protected readonly type = signal('');
+  /** The rule in the dialog; null: dialog closed. */
+  protected readonly dialog = signal<RuleDialogRequest | null>(null);
+  protected readonly dialogError = signal<string | null>(null);
 
   constructor() {
     void this.load();
   }
 
-  protected value(event: Event) {
-    return (event.target as HTMLInputElement | HTMLSelectElement).value;
+  protected open(kind: RuleDialogRequest['kind'], rule: CollectRule | NotInvoiceRule | null) {
+    this.dialogError.set(null);
+    this.dialog.set({ kind, rule });
   }
 
-  protected async add(event: Event) {
-    event.preventDefault();
-    await this.run(async () => {
-      const rule = await firstValueFrom(
-        this.api.addCollectRule({
-          senderDomain: this.domain().trim() || null,
-          sender: this.sender().trim() || null,
-          subjectContains: this.subject().trim() || null,
-          documentType: (this.type() || null) as DocumentType | null,
-        }),
-      );
-      this.domain.set('');
-      this.sender.set('');
-      this.subject.set('');
-      this.type.set('');
-      return `Collect rule saved. To collect older mails like it, fetch mail from a start date ("${rule.id}").`;
-    });
+  /** Saves the dialog's rule; on an error the dialog stays open with the message. */
+  protected async save(result: RuleDialogResult) {
+    const request = this.dialog();
+    if (!request) return;
+    const conditions = {
+      sender: result.sender,
+      senderDomain: result.senderDomain,
+      subjectContains: result.subjectContains,
+    };
+    this.busy.set(true);
+    this.dialogError.set(null);
+    try {
+      this.message.set({ text: await this.store(request, conditions, result), error: false });
+      this.dialog.set(null);
+      await this.load();
+    } catch (e) {
+      this.dialogError.set(errorMessage(e));
+    } finally {
+      this.busy.set(false);
+    }
   }
 
-  protected async deleteCollect(rule: CollectRule) {
+  private async store(
+    request: RuleDialogRequest,
+    conditions: Omit<RuleDialogResult, 'documentType'>,
+    result: RuleDialogResult,
+  ) {
+    if (request.kind === 'collect') {
+      const body = { ...conditions, documentType: result.documentType };
+      if (!request.rule) {
+        const rule = await firstValueFrom(this.api.addCollectRule(body));
+        return `Collect rule "${rule.id}" saved. "Fetch older mails" collects the mails it would have found before.`;
+      }
+      await firstValueFrom(this.api.updateCollectRule(request.rule.id, body));
+      return 'Collect rule changed. It applies to the next fetch; "Fetch older mails" collects what it matches now.';
+    }
+    if (!request.rule) {
+      const r = await firstValueFrom(this.api.addRule(conditions));
+      return `Rule "${r.rule.id}" saved; ${r.marked} stored file(s) marked as not an invoice.`;
+    }
+    const r = await firstValueFrom(this.api.updateRule(request.rule.id, conditions));
+    await firstValueFrom(this.api.process());
+    return `Rule changed: ${r.marked} file(s) newly marked, ${r.reset} file(s) it no longer matches processed again.`;
+  }
+
+  protected deleteCollect(rule: CollectRule) {
     if (!confirm(`Delete the collect rule "${rule.id}"? Mails it collected stay.`)) return;
-    await this.run(async () => {
+    return this.run(async () => {
       await firstValueFrom(this.api.deleteCollectRule(rule.id));
       return 'Collect rule deleted.';
     });
   }
 
-  protected async delete(rule: NotInvoiceRule) {
+  protected delete(rule: NotInvoiceRule) {
     if (!confirm(`Delete the rule "${rule.id}"?`)) return;
-    await this.run(async () => {
+    return this.run(async () => {
       const r = await firstValueFrom(this.api.deleteRule(rule.id));
       await firstValueFrom(this.api.process());
       return `Rule deleted; ${r.reset} file(s) processed again.`;
@@ -240,16 +242,17 @@ export class RulesPage {
     }
   }
 
+  /** Each list on its own, so one failing request does not hide the other list. */
   private async load() {
-    try {
-      const [rules, collect] = await Promise.all([
-        firstValueFrom(this.api.rules()),
-        firstValueFrom(this.api.collectRules()),
-      ]);
-      this.rules.set(rules);
-      this.collectRules.set(collect);
-    } catch (e) {
-      this.message.set({ text: errorMessage(e), error: true });
-    }
+    await Promise.all([
+      firstValueFrom(this.api.rules()).then(
+        (rules) => (this.rules.set(rules), this.rulesError.set(null)),
+        (e) => this.rulesError.set(errorMessage(e)),
+      ),
+      firstValueFrom(this.api.collectRules()).then(
+        (rules) => (this.collectRules.set(rules), this.collectError.set(null)),
+        (e) => this.collectError.set(errorMessage(e)),
+      ),
+    ]);
   }
 }

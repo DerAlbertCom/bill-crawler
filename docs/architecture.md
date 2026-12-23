@@ -15,8 +15,8 @@ src/
         SearchDocuments/       one row per mail, filters, server-side paging (web UI)
         MarkNotInvoice/  MarkInvoice/  user decisions, MarkNotInvoice can save a rule
       Rules/
-        ListRules/  DeleteRule/                                  not-an-invoice rules
-        AddCollectRule/  ListCollectRules/  DeleteCollectRule/   collect rules
+        AddRule/  ListRules/  UpdateRule/  DeleteRule/                              not-an-invoice rules
+        AddCollectRule/  ListCollectRules/  UpdateCollectRule/  DeleteCollectRule/  collect rules
       Templates/
         LearnTemplate/         handler + prompt/schema + verification loop
         ListTemplates/
@@ -26,7 +26,7 @@ src/
       EInvoices/               EInvoiceXmlReader (CII + UBL via System.Xml.Linq)
       Text/                    ITextExtractor, TextNormalizer
       Ai/                      IAiClient (provider-neutral)
-      Classification/          MailConditions, NotInvoiceRule, CollectRule and their stores
+      Classification/          MailConditions, NotInvoiceRule (+ NotInvoiceMarking), CollectRule and their stores
   BillCrawler.Infrastructure/  adapters to external systems and libraries
     Mail/                      GraphMailboxClient (Office 365 via Microsoft Graph)
     Ai/                        AnthropicAiClient (Claude), OpenAiCompatibleAiClient (OpenAI, OpenRouter, OpenCode)
@@ -78,7 +78,9 @@ Rules:
    subdomains, and/or subject text; all set conditions must match), which is applied right away to stored mails
    that have no invoice yet and from then on during processing. A rule is checked after e-invoice detection and
    template matching, so ZUGFeRD / XRechnung and documents a template matches always count as invoices; a rule for a
-   sender that sends both newsletters and invoices only catches the newsletters. The user's own decision (`mark` in the result: `NotInvoice` or
+   sender that sends both newsletters and invoices only catches the newsletters. Rules can also be added and edited on
+   the Rules page (a dialog) or with `rules edit`. An edit keeps the rule's id; the files only that rule had marked go
+   back to `New` and the changed rule marks what it matches now. The user's own decision (`mark` in the result: `NotInvoice` or
    `Invoice`) is kept across reprocessing and wins over rules. Deleting a rule resets the files it marked to `New`.
 
 5. **Collect rules and document types.** Some vendors send no invoice but an overview of charges with a PDF and a
@@ -86,7 +88,8 @@ Rules:
    matches it, so the mail was never collected. A collect rule (`rules/collect.json`, `rules collect add`, Rules page)
    has the not-an-invoice rule's conditions and makes a matching mail a candidate. It needs a sender or a sender domain:
    a subject text alone would act as a global keyword. A rule cannot be made from the mail itself, since that mail was
-   never stored; a fetch with a start date collects the older ones. Such documents are handled like invoices (status,
+   never stored; a fetch for the rule (`mail fetch --rule <id> --since <date>`, "Fetch older mails" on the Rules page)
+   collects the older ones. Such documents are handled like invoices (status,
    amounts, totals), but carry a `documentType` in the parsed result: `Invoice` (null), `Receipt` or `Statement`. It
    comes from the template, which gets it when it is learned: the AI classifies the document, and a collect rule
    with a document type passes it to the AI as a note. A statement is not necessarily an invoice that allows deducting
@@ -98,6 +101,14 @@ Rules:
    it starts inside the already scanned range, so no gap is hidden. A run stops after `MaxMessages` with `more: true`
    and `scannedThrough`; the CLI prints how to continue.
    Progress is saved every 50 mails, so a cancelled run does not start over.
+   **Header first.** Whether a mail is a candidate is decided from the listing alone: keywords in subject and
+   preview, collect rules on sender and subject, and keywords in the attachment names, which Graph returns with each
+   page (`$expand=attachments($select=…)`, no content). Only candidates are downloaded. Every Graph page costs about a
+   second whatever its size, so pages hold 500 mails (one month, 1,161 mails: 27 s before with 50 per page and an
+   attachment request per mail, 6 s now).
+   **One sender.** A fetch for a collect rule (`FetchInvoices.Command.CollectRuleId`) searches the mailbox for the
+   rule's sender or domain (Graph `$search` with KQL `from:… AND received>=…`; a search cannot be sorted, so the hits
+   are sorted oldest first in the client) and checks the sender again. It never moves the "scanned through" mark.
    Mails in `Mail:SkipFolders` (Graph well-known names, default `deleteditems` and `junkemail`) are not collected;
    Sent Items and drafts never are. Each stored mail records its folder's display name (`source.folder` in
    `meta.json`); when a fetch passes a mail that is already stored, it fills in or updates the folder.
@@ -147,6 +158,10 @@ Rules:
 
 - **Last 30 days** (`/documents`): the mails received in the last 30 days, with fetch, process and import actions.
 - **Search** (`/documents/search`): all documents; words, status, received date range and source, kept in the URL.
+- **Mail** (`/mail`): fetch new mail, older mail from a date, or a collect rule's sender only (`/mail?rule={id}`), with
+  the progress of the running fetch. "Last 30 days" keeps "Fetch new mail" as a shortcut.
+- **Rules** (`/rules`): collect rules and not-an-invoice rules, added and edited in a dialog; per collect rule
+  "Fetch older mails" (opens `/mail?rule={id}`).
 - **Portals** (`/portals`): per portal the login state, the mails without invoice file, "Log in" and "Fetch invoices"
   (background runs in the API, `PortalJobs`, `/api/portals/{name}/job`), and the one-time code box when a login asks
   for one.

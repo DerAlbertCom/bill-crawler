@@ -3,7 +3,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { PortalInfo } from '../../shared/models';
-import { MailFetch } from '../documents/mail-fetch';
+import { MailFetch } from '../mail/mail-fetch';
 import { PortalsApi } from './portals.api';
 
 /** Notice on the documents page: mails announced an invoice whose PDF is still on a portal. Reloads after each mail fetch. */

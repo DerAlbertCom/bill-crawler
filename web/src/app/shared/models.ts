@@ -162,6 +162,8 @@ export interface MailFetchJob {
   skippedInFolders: number;
   /** Invoices downloaded from links in the new mails (portals without login). */
   fromPortals: number;
+  /** Set when the run only reads the mails of one collect rule's sender. */
+  collectRuleId?: string | null;
 }
 
 /** Every mail received before `scannedThrough` has been looked at; new mail is fetched from there. */

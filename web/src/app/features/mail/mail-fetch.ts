@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { MailFetchJob, errorMessage } from '../../shared/models';
-import { DocumentsApi } from './documents.api';
+import { MailApi } from './mail.api';
 
 const POLL_MS = 1000;
 
@@ -11,7 +11,7 @@ const POLL_MS = 1000;
  */
 @Injectable({ providedIn: 'root' })
 export class MailFetch {
-  private readonly api = inject(DocumentsApi);
+  private readonly api = inject(MailApi);
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   readonly job = signal<MailFetchJob | null>(null);
@@ -28,11 +28,14 @@ export class MailFetch {
     void this.poll();
   }
 
-  /** Without `since`: new mail since the last fetch; with `since` (ISO instant): older mail from then on. */
-  async start(since: string | null = null) {
+  /**
+   * Without `since`: new mail since the last fetch; with `since` (ISO instant): older mail from then on.
+   * With `collectRuleId`: only the mails of that collect rule's sender.
+   */
+  async start(since: string | null = null, collectRuleId: string | null = null) {
     this.error.set(null);
     try {
-      this.job.set(await firstValueFrom(this.api.startFetch(since)));
+      this.job.set(await firstValueFrom(this.api.startFetch(since, collectRuleId)));
       this.schedule();
     } catch (e) {
       this.error.set(errorMessage(e));

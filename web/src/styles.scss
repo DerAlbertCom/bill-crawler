@@ -23,6 +23,8 @@ button,
   padding: 0.45rem 0.9rem;
   font: inherit;
   cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
 
   &.secondary {
     background: white;

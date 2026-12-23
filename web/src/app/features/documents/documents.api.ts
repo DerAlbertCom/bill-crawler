@@ -7,8 +7,6 @@ import {
   DocumentSearchResult,
   DocumentType,
   LearnResult,
-  MailFetchJob,
-  MailFetchState,
   MarkNotInvoiceResult,
   NotInvoiceRule,
   ProcessingStatus,
@@ -35,25 +33,6 @@ export class DocumentsApi {
 
   fileUrl(id: string) {
     return `/api/documents/file/${id.split('/').map(encodeURIComponent).join('/')}`;
-  }
-
-  /** Starts the background fetch. Without `since`: new mail since the last fetch; with `since` (ISO instant): from then on. 409 while one runs. */
-  startFetch(since?: string | null) {
-    return this.http.post<MailFetchJob>('/api/mail/fetch/job', { since: since ?? null });
-  }
-
-  /** The current or last background fetch; null when none ran since the API started. */
-  fetchJob() {
-    return this.http.get<MailFetchJob | null>('/api/mail/fetch/job');
-  }
-
-  cancelFetch() {
-    return this.http.post<MailFetchJob | null>('/api/mail/fetch/job/cancel', {});
-  }
-
-  /** How far new mail has been fetched; null before the first fetch. */
-  fetchState() {
-    return this.http.get<MailFetchState | null>('/api/mail/fetch/state');
   }
 
   process(reprocess = false) {
@@ -86,6 +65,20 @@ export class DocumentsApi {
 
   deleteRule(id: string) {
     return this.http.delete<{ reset: number }>(`/api/rules/${encodeURIComponent(id)}`);
+  }
+
+  /** Adds a not-an-invoice rule by hand; it marks the matching stored mails that have no invoice yet. */
+  addRule(rule: RuleConditions) {
+    return this.http.post<{ rule: NotInvoiceRule; marked: number }>('/api/rules', rule);
+  }
+
+  /** Changes a rule's conditions (the id stays); process afterwards, so the files it no longer marks are read again. */
+  updateRule(id: string, rule: RuleConditions) {
+    return this.http.put<{ rule: NotInvoiceRule; reset: number; marked: number }>(`/api/rules/${encodeURIComponent(id)}`, rule);
+  }
+
+  updateCollectRule(id: string, rule: RuleConditions & { documentType: DocumentType | null }) {
+    return this.http.put<CollectRule>(`/api/rules/collect/${encodeURIComponent(id)}`, rule);
   }
 
   collectRules() {

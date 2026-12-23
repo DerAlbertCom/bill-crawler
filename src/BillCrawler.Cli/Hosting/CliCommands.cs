@@ -49,8 +49,8 @@ public static class CliCommands
     {
         "mail" => "Office 365 mailbox: sign in and fetch invoice mails.",
         "documents" => "Stored documents: list, import, process, mark as (not) an invoice.",
-        "rules" => "Not-an-invoice rules: list, delete. Collect rules under `rules collect`.",
-        "collect" => "Collect rules: collect mails the invoice keywords miss (add, list, delete).",
+        "rules" => "Not-an-invoice rules: list, edit, delete. Collect rules under `rules collect`.",
+        "collect" => "Collect rules: collect mails the invoice keywords miss (add, list, edit, delete).",
         "templates" => "Parsing templates: learn with AI, list.",
         "portals" => "Web portals crawled with Playwright.",
         _ => $"{name} commands",

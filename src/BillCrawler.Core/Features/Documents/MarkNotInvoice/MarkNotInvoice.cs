@@ -22,10 +22,6 @@ public static class MarkNotInvoice
     /// <param name="AlsoMatched">Files of other stored items the new rule marked.</param>
     public sealed record Result(int Marked, NotInvoiceRule? Rule, int AlsoMatched);
 
-    /// <summary>Statuses a rule may overwrite on stored files: those were read and gave no invoice.</summary>
-    private static readonly ProcessingStatus[] NoInvoiceYet =
-        [ProcessingStatus.NeedsTemplate, ProcessingStatus.ParseFailed, ProcessingStatus.NeedsOcr];
-
     public sealed class Handler(IDocumentStore store, INotInvoiceRuleStore rules, ILogger<Handler> logger) : IHandler
     {
         public async Task<Result> HandleAsync(Command command, CancellationToken ct)
@@ -62,34 +58,10 @@ public static class MarkNotInvoice
             }
 
             if (rule is not null)
-            {
-                foreach (var group in all.Where(d => d.Source != doc.Source && rule.Matches(d.Source)).GroupBy(d => d.Source))
-                {
-                    var files = new List<(CollectedDocument Doc, ProcessingResult? Result)>();
-                    foreach (var file in group)
-                        files.Add((file, await store.GetResultAsync(file, ct)));
-                    foreach (var file in ToMarkByRule(files))
-                    {
-                        await store.SaveResultAsync(file, new ProcessingResult(ProcessingStatus.NotInvoice, null, null,
-                            [$"Not an invoice by rule '{rule.Id}'."], DateTimeOffset.UtcNow, RuleId: rule.Id), ct);
-                        alsoMatched++;
-                    }
-                }
-            }
+                alsoMatched = await NotInvoiceMarking.ApplyAsync(rule, store, all, doc.Source, ct);
 
             return new Result(marked, rule, alsoMatched);
         }
-    }
-
-    /// <summary>
-    /// The files of another item a new rule marks now: none if the item has an invoice or the user decided about it;
-    /// otherwise those already read without finding one. Unread files are left to processing, which checks e-invoice data first.
-    /// </summary>
-    public static IEnumerable<CollectedDocument> ToMarkByRule(IReadOnlyList<(CollectedDocument Doc, ProcessingResult? Result)> files)
-    {
-        if (files.Any(f => f.Result?.Status is ProcessingStatus.Parsed or ProcessingStatus.Covered || f.Result?.Mark is not null))
-            return [];
-        return files.Where(f => f.Result is { } r && NoInvoiceYet.Contains(r.Status)).Select(f => f.Doc);
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
