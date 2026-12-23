@@ -1,0 +1,59 @@
+using BillCrawler.Core.Shared.Storage;
+
+namespace BillCrawler.Tests.Core;
+
+public class NotificationMailMatcherTests
+{
+    private static readonly DateTimeOffset InvoiceDate = new(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
+
+    private static CollectedDocument Mail(string id, string sender, DateTimeOffset received, string file = "message.mail.html", string? origin = null) =>
+        new($"{id}/{file}", $"/tmp/{id}/{file}", file, "text/html", DocumentKind.MailBody,
+            new SourceInfo("mail", id, sender, "Deine congstar Rechnung", received), origin);
+
+    [Fact]
+    public void Picks_the_vendor_mail_closest_to_the_invoice_date()
+    {
+        var docs = new[]
+        {
+            Mail("late", "noreply@info.congstar.de", InvoiceDate.AddDays(5)),
+            Mail("same-day", "noreply@info.congstar.de", InvoiceDate.AddHours(7)),
+            Mail("other-vendor", "billing@vodafone.de", InvoiceDate.AddHours(1)),
+        };
+
+        Assert.Equal("same-day", NotificationMailMatcher.Find(docs, "congstar.de", InvoiceDate, "portal:congstar:")?.SourceId);
+    }
+
+    [Fact]
+    public void Ignores_mails_outside_the_window()
+    {
+        var docs = new[]
+        {
+            Mail("too-early", "kundenservice@congstar.de", InvoiceDate.AddDays(-2)),
+            Mail("too-late", "kundenservice@congstar.de", InvoiceDate.AddDays(8)),
+        };
+
+        Assert.Null(NotificationMailMatcher.Find(docs, "congstar.de", InvoiceDate, "portal:congstar:"));
+    }
+
+    [Fact]
+    public void Skips_a_mail_that_already_holds_another_portal_invoice()
+    {
+        var docs = new[]
+        {
+            Mail("taken", "noreply@info.congstar.de", InvoiceDate),
+            Mail("taken", "noreply@info.congstar.de", InvoiceDate, "rechnung.pdf", "portal:congstar:111"),
+            Mail("free", "noreply@info.congstar.de", InvoiceDate.AddDays(1)),
+        };
+
+        Assert.Equal("free", NotificationMailMatcher.Find(docs, "congstar.de", InvoiceDate, "portal:congstar:")?.SourceId);
+    }
+
+    [Theory]
+    [InlineData("noreply@info.congstar.de", true)]
+    [InlineData("kundenservice@congstar.de", true)]
+    [InlineData("x@notcongstar.de", false)]
+    [InlineData("congstar.de", false)]
+    [InlineData(null, false)]
+    public void Sender_domain_includes_subdomains(string? sender, bool expected) =>
+        Assert.Equal(expected, NotificationMailMatcher.IsFromDomain(sender, "congstar.de"));
+}

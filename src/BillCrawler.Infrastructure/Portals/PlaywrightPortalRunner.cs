@@ -1,6 +1,7 @@
 using BillCrawler.Core.Shared.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.Playwright;
 
 namespace BillCrawler.Infrastructure.Portals;
@@ -22,38 +23,199 @@ public interface IPortalCrawler
     /// <summary>Mail domain of the vendor, stored as sender so mail and portal invoices share templates.</summary>
     string VendorDomain { get; }
 
+    /// <summary>The page with the invoice list; <c>portals record</c> opens it.</summary>
+    Uri StartUrl { get; }
+
+    /// <summary>Opens <see cref="StartUrl"/> and logs in if the portal asks for it.</summary>
+    Task EnsureLoggedInAsync(IPage page, PortalCredentials credentials, CancellationToken ct);
+
     IAsyncEnumerable<PortalDownload> DownloadInvoicesAsync(IPage page, PortalCredentials credentials, DateTimeOffset since, CancellationToken ct);
 }
 
-/// <summary>Runs portal crawlers in a Playwright Chromium and hands their downloads to the document store.</summary>
-public sealed class PlaywrightPortalRunner(IEnumerable<IPortalCrawler> crawlers, IDocumentStore store, IConfiguration configuration, ILogger<PlaywrightPortalRunner> logger)
+/// <summary>
+/// Runs portal crawlers in a Playwright Chromium and hands their downloads to the document store.
+/// The browser session (cookies, local storage) is kept per portal in <c>{data}/auth/portal-{name}.json</c>,
+/// so a login (and any second factor) is not needed on every run.
+/// </summary>
+public sealed class PlaywrightPortalRunner(
+    IEnumerable<IPortalCrawler> crawlers,
+    IDocumentStore store,
+    IConfiguration configuration,
+    IOptions<StorageOptions> storage,
+    ILogger<PlaywrightPortalRunner> logger)
 {
     public IReadOnlyList<string> Portals => crawlers.Select(c => c.Name).Order().ToList();
 
     public async Task<int> RunAsync(string name, DateTimeOffset since, bool headless, CancellationToken ct)
     {
-        var crawler = crawlers.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-                      ?? throw new KeyNotFoundException($"Unknown portal '{name}'. Known: {string.Join(", ", Portals)}");
-        var section = configuration.GetSection($"Portals:{crawler.Name}");
-        var credentials = new PortalCredentials(
-            section["Username"] ?? throw new InvalidOperationException($"Portals:{crawler.Name}:Username is not set."),
-            section["Password"] ?? throw new InvalidOperationException($"Portals:{crawler.Name}:Password is not set."));
+        var crawler = Find(name);
+        var credentials = CredentialsFor(crawler.Name)
+                          ?? throw new InvalidOperationException($"Portals:{crawler.Name}:Username and :Password must be set.");
 
         using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = headless });
-        await using var context = await browser.NewContextAsync(new BrowserNewContextOptions { AcceptDownloads = true, Locale = "de-DE" });
+        await using var browser = await LaunchAsync(playwright, headless);
+        await using var context = await browser.NewContextAsync(ContextOptions(crawler.Name));
         var page = await context.NewPageAsync();
 
         var saved = 0;
-        await foreach (var download in crawler.DownloadInvoicesAsync(page, credentials, since, ct))
+        try
         {
-            var source = new SourceInfo($"portal:{crawler.Name}", download.InvoiceId, $"portal@{crawler.VendorDomain}", download.FileName, download.InvoiceDate);
-            if (store.Exists(source))
-                continue;
-            await store.SaveAsync(source, [new IncomingFile(download.FileName, "application/pdf", download.Content)], ct);
-            saved++;
-            logger.LogInformation("{Portal}: stored {File}", crawler.Name, download.FileName);
+            await foreach (var download in crawler.DownloadInvoicesAsync(page, credentials, since, ct))
+            {
+                if (await StoreAsync(crawler, download, ct))
+                    saved++;
+            }
+        }
+        finally
+        {
+            await SaveSessionAsync(context, crawler.Name);
         }
         return saved;
     }
+
+    /// <summary>
+    /// Files a download under the mail that announced it (one entry per invoice), or as its own portal item when no
+    /// such mail is stored. False when it was stored before, in either place.
+    /// </summary>
+    private async Task<bool> StoreAsync(IPortalCrawler crawler, PortalDownload download, CancellationToken ct)
+    {
+        var source = new SourceInfo($"portal:{crawler.Name}", download.InvoiceId, $"portal@{crawler.VendorDomain}", download.FileName, download.InvoiceDate);
+        if (store.Exists(source))
+            return false;
+
+        var originPrefix = $"portal:{crawler.Name}:";
+        var origin = originPrefix + download.InvoiceId;
+        var file = new IncomingFile(download.FileName, "application/pdf", download.Content, origin);
+
+        if (download.InvoiceDate is { } date)
+        {
+            var nearby = await store.ListAsync(date - NotificationMailMatcher.Before, date + NotificationMailMatcher.After + TimeSpan.FromDays(1), ct).ToListAsync(ct);
+            if (nearby.Any(d => d.Origin == origin))
+                return false;
+            if (NotificationMailMatcher.Find(nearby, crawler.VendorDomain, date, originPrefix) is { } mail)
+            {
+                await store.AddFilesAsync(mail, [file], ct);
+                logger.LogInformation("{Portal}: added {File} to the mail \"{Subject}\" of {Received:d}", crawler.Name, download.FileName, mail.Subject, mail.ReceivedAt);
+                return true;
+            }
+        }
+
+        await store.SaveAsync(source, [file with { Origin = null }], ct);
+        logger.LogInformation("{Portal}: stored {File} (no matching mail)", crawler.Name, download.FileName);
+        return true;
+    }
+
+    /// <summary>
+    /// Opens a visible browser on the portal (or <paramref name="url"/>) and records all traffic to a HAR file until the
+    /// window is closed. The user logs in and clicks through the invoice list; the HAR shows which requests a crawler
+    /// has to make. The session is kept, so a following <see cref="RunAsync"/> starts logged in.
+    /// </summary>
+    /// <returns>Path of the HAR file. It holds session cookies and personal data: keep it local.</returns>
+    public async Task<string> RecordAsync(string name, Uri? url, CancellationToken ct)
+    {
+        var crawler = crawlers.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        var portalName = crawler?.Name ?? name;
+        var start = url ?? crawler?.StartUrl
+                    ?? throw new KeyNotFoundException($"Unknown portal '{name}'. Pass --url or use one of: {string.Join(", ", Portals)}");
+
+        var folder = Path.Combine(storage.Value.ResolvedDataDirectory, "portals", "recordings");
+        Directory.CreateDirectory(folder);
+        var harPath = Path.Combine(folder, $"{SafeName(portalName)}-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.har");
+
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright, headless: false);
+        var options = ContextOptions(portalName);
+        options.RecordHarPath = harPath;
+        options.RecordHarContent = HarContentPolicy.Embed;
+        var context = await browser.NewContextAsync(options);
+        var page = await context.NewPageAsync();
+
+        var closed = new TaskCompletionSource();
+        page.Close += (_, _) => closed.TrySetResult();
+        browser.Disconnected += (_, _) => closed.TrySetResult();
+        await using (ct.Register(() => closed.TrySetResult()))
+        {
+            await page.GotoAsync(start.ToString());
+            if (crawler is not null && url is null && CredentialsFor(crawler.Name) is { } credentials)
+            {
+                try
+                {
+                    await crawler.EnsureLoggedInAsync(page, credentials, ct);
+                    Console.WriteLine("Logged in.");
+                }
+                catch (Exception ex) when (ex is PlaywrightException or TimeoutException or InvalidOperationException)
+                {
+                    Console.Error.WriteLine($"Automatic login failed, log in by hand: {ex.Message}");
+                }
+            }
+            else
+                Console.WriteLine($"No credentials in Portals:{portalName}: log in by hand.");
+            await closed.Task;
+        }
+
+        if (browser.IsConnected)
+        {
+            await SaveSessionAsync(context, portalName);
+            await context.CloseAsync(); // writes the HAR
+        }
+        return harPath;
+    }
+
+    /// <summary>Launches Chromium; installs it first if this Playwright version's browser is missing.</summary>
+    private async Task<IBrowser> LaunchAsync(IPlaywright playwright, bool headless)
+    {
+        var options = new BrowserTypeLaunchOptions { Headless = headless };
+        try
+        {
+            return await playwright.Chromium.LaunchAsync(options);
+        }
+        catch (PlaywrightException ex) when (ex.Message.Contains("Executable doesn't exist", StringComparison.Ordinal))
+        {
+            logger.LogWarning("Chromium for this Playwright version is missing; installing it");
+            Console.Error.WriteLine("Installing Chromium for Playwright (one time)...");
+            var exitCode = await Task.Run(() => Microsoft.Playwright.Program.Main(["install", "chromium"]));
+            if (exitCode != 0)
+                throw new InvalidOperationException($"Installing Chromium failed (exit code {exitCode}). Run `playwright.ps1 install chromium` by hand.");
+            return await playwright.Chromium.LaunchAsync(options);
+        }
+    }
+
+    private PortalCredentials? CredentialsFor(string portal)
+    {
+        var section = configuration.GetSection($"Portals:{portal}");
+        return section["Username"] is { Length: > 0 } user && section["Password"] is { Length: > 0 } password
+            ? new PortalCredentials(user, password)
+            : null;
+    }
+
+    private IPortalCrawler Find(string name) =>
+        crawlers.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+        ?? throw new KeyNotFoundException($"Unknown portal '{name}'. Known: {string.Join(", ", Portals)}");
+
+    private BrowserNewContextOptions ContextOptions(string portal)
+    {
+        var options = new BrowserNewContextOptions { AcceptDownloads = true, Locale = "de-DE", TimezoneId = "Europe/Berlin" };
+        if (File.Exists(SessionPath(portal)))
+            options.StorageStatePath = SessionPath(portal);
+        return options;
+    }
+
+    private async Task SaveSessionAsync(IBrowserContext context, string portal)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(SessionPath(portal))!);
+            await context.StorageStateAsync(new BrowserContextStorageStateOptions { Path = SessionPath(portal) });
+        }
+        catch (PlaywrightException ex)
+        {
+            logger.LogWarning(ex, "{Portal}: could not save the browser session", portal);
+        }
+    }
+
+    private string SessionPath(string portal) =>
+        Path.Combine(storage.Value.ResolvedDataDirectory, "auth", $"portal-{SafeName(portal)}.json");
+
+    private static string SafeName(string name) =>
+        string.Concat(name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) || c == '-' ? c : '_'));
 }

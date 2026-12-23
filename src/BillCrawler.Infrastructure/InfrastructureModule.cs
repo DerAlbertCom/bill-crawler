@@ -6,10 +6,12 @@ using BillCrawler.Core.Shared.Text;
 using BillCrawler.Infrastructure.Ai;
 using BillCrawler.Infrastructure.Mail;
 using BillCrawler.Infrastructure.Portals;
+using BillCrawler.Infrastructure.Portals.Congstar;
 using BillCrawler.Infrastructure.Storage;
 using BillCrawler.Infrastructure.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace BillCrawler.Infrastructure;
 
@@ -32,7 +34,10 @@ public static class InfrastructureModule
 
         services.AddAiProviders(configuration);
 
-        // Portal crawlers register themselves here as IPortalCrawler once implemented.
+        // One IPortalCrawler per vendor portal.
+        services.AddSingleton<IPortalCrawler, CongstarCrawler>();
+        // Hosts with a person at hand (CLI, web UI) register their own prompt.
+        services.TryAddSingleton<ISecondFactorPrompt, UnavailableSecondFactorPrompt>();
         services.AddSingleton<PlaywrightPortalRunner>();
 
         return services;

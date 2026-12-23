@@ -30,6 +30,7 @@ builder.Services
     .AddBillCrawlerCore(builder.Configuration)
     .AddBillCrawlerInfrastructure(builder.Configuration)
     .AddCliCommands();
+builder.Services.AddSingleton<BillCrawler.Infrastructure.Portals.ISecondFactorPrompt, BillCrawler.Cli.Features.Portals.ConsoleSecondFactorPrompt>();
 
 using var host = builder.Build();
 

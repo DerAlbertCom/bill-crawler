@@ -42,3 +42,26 @@ public sealed class RunPortalCommand : ICliCommand
         return command;
     }
 }
+
+public sealed class RecordPortalCommand : ICliCommand
+{
+    public IReadOnlyList<string> Group => ["portals"];
+
+    public Command Create(IServiceProvider services)
+    {
+        var name = new Argument<string>("name") { Description = "Portal name as shown by `portals list`, or any name together with --url." };
+        var url = new Option<Uri?>("--url") { Description = "Start page (default: the portal's invoice page)." };
+        var command = new Command("record",
+            "Open a visible browser and record all requests to a HAR file until the window is closed. "
+            + "Log in and open the invoices; the login is kept for `portals run`.") { name, url };
+        command.SetAction(async (parse, ct) =>
+        {
+            Console.WriteLine("Log in, open the invoice list and download one invoice. Close the browser window when done.");
+            var har = await services.GetRequiredService<PlaywrightPortalRunner>().RecordAsync(parse.GetValue(name)!, parse.GetValue(url), ct);
+            Console.WriteLine($"Recorded to {har}");
+            Console.WriteLine("It contains session cookies and personal data: keep it local.");
+            return 0;
+        });
+        return command;
+    }
+}

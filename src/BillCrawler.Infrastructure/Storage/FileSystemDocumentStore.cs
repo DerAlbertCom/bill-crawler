@@ -52,6 +52,29 @@ public sealed class FileSystemDocumentStore(IOptions<StorageOptions> options) : 
         return result;
     }
 
+    public async Task<IReadOnlyList<CollectedDocument>> AddFilesAsync(SourceInfo source, IReadOnlyList<IncomingFile> files, CancellationToken ct = default)
+    {
+        var folder = FolderFor(source);
+        var meta = await ReadMetaAsync(folder, ct) ?? throw new KeyNotFoundException($"{source.SourceType} {source.SourceId} is not stored.");
+        var folderId = Path.GetFileName(folder);
+        var usedNames = new HashSet<string>(meta.Files.Select(f => f.FileName), StringComparer.OrdinalIgnoreCase);
+        var added = new List<CollectedDocument>();
+
+        foreach (var file in files)
+        {
+            var name = UniqueName(SafeFileName(file.FileName), usedNames);
+            await File.WriteAllBytesAsync(Path.Combine(folder, name), file.Content, ct);
+            added.Add(new CollectedDocument($"{folderId}/{name}", Path.Combine(folder, name), name, file.ContentType,
+                CollectedDocument.KindFromFileName(name, file.ContentType), meta.Source, file.Origin));
+        }
+
+        var updated = meta with { Files = [.. meta.Files, .. added.Select(d => new FileMeta(d.FileName, d.ContentType, d.Kind, d.Origin))] };
+        var path = Path.Combine(folder, "meta.json");
+        await File.WriteAllTextAsync(path + ".tmp", JsonSerializer.Serialize(updated, Json), ct);
+        File.Move(path + ".tmp", path, overwrite: true);
+        return added;
+    }
+
     public async Task<SourceInfo?> GetSourceAsync(SourceInfo source, CancellationToken ct = default) =>
         (await ReadMetaAsync(FolderFor(source), ct))?.Source;
 
@@ -166,7 +189,7 @@ public sealed class FileSystemDocumentStore(IOptions<StorageOptions> options) : 
             return [];
         var folderId = Path.GetFileName(folder);
         return meta.Files
-            .Select(f => new CollectedDocument($"{folderId}/{f.FileName}", Path.Combine(folder, f.FileName), f.FileName, f.ContentType, f.Kind, meta.Source))
+            .Select(f => new CollectedDocument($"{folderId}/{f.FileName}", Path.Combine(folder, f.FileName), f.FileName, f.ContentType, f.Kind, meta.Source, f.Origin))
             .ToList();
     }
 
@@ -207,5 +230,6 @@ public sealed class FileSystemDocumentStore(IOptions<StorageOptions> options) : 
 
     private sealed record FolderMeta(SourceInfo Source, List<FileMeta> Files);
 
-    private sealed record FileMeta(string FileName, string ContentType, DocumentKind Kind);
+    private sealed record FileMeta(string FileName, string ContentType, DocumentKind Kind,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Origin = null);
 }
