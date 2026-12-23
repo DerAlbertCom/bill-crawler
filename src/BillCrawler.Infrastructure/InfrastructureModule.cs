@@ -7,6 +7,7 @@ using BillCrawler.Infrastructure.Ai;
 using BillCrawler.Infrastructure.Mail;
 using BillCrawler.Infrastructure.Portals;
 using BillCrawler.Infrastructure.Portals.Congstar;
+using BillCrawler.Infrastructure.Portals.EasyPark;
 using BillCrawler.Infrastructure.Portals.Paddle;
 using BillCrawler.Infrastructure.Storage;
 using BillCrawler.Infrastructure.Text;
@@ -38,6 +39,7 @@ public static class InfrastructureModule
         // One IPortalCrawler per vendor portal.
         services.AddSingleton<IPortalCrawler, CongstarCrawler>();
         services.AddSingleton<IPortalCrawler, PaddleCrawler>();
+        services.AddSingleton<IPortalCrawler, EasyParkCrawler>();
         // Hosts with a person at hand (CLI, web UI) register their own prompt.
         services.TryAddSingleton<ISecondFactorPrompt, UnavailableSecondFactorPrompt>();
         services.AddSingleton<PlaywrightPortalRunner>();
