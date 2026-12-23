@@ -115,8 +115,25 @@ public static class LearnTemplate
             CreatedBy = "ai:" + ai.Description,
             LearnedFrom = doc.Id,
             Match = draft.Match,
-            Fields = draft.Fields,
+            Fields = WithoutEmptyStrings(draft.Fields),
         };
+
+        /// <summary>The schema uses empty strings for "not set"; the stored template uses null.</summary>
+        private static TemplateFields WithoutEmptyStrings(TemplateFields fields)
+        {
+            foreach (var (_, rule) in fields.All)
+            {
+                if (rule is null)
+                    continue;
+                rule.Pattern = NullIfEmpty(rule.Pattern);
+                rule.Constant = NullIfEmpty(rule.Constant);
+                rule.DateFormat = NullIfEmpty(rule.DateFormat);
+                rule.Culture = NullIfEmpty(rule.Culture);
+            }
+            return fields;
+
+            static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+        }
     }
 
     /// <summary>Applies the template and lists every way it fails to reproduce the AI's extraction.</summary>

@@ -56,4 +56,23 @@ public class LearnTemplateVerifyTests
     [Fact]
     public void Schema_is_valid_json() =>
         System.Text.Json.JsonDocument.Parse(LearnTemplatePrompt.Schema).Dispose();
+
+    /// <summary>Claude rejects schemas with more than 16 parameters using type arrays or anyOf (400 invalid_request_error).</summary>
+    [Fact]
+    public void Schema_stays_within_the_union_parameter_limit()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(LearnTemplatePrompt.Schema);
+        Assert.InRange(CountUnions(doc.RootElement), 1, LearnTemplatePrompt.MaxUnionParameters);
+
+        static int CountUnions(System.Text.Json.JsonElement e)
+        {
+            if (e.ValueKind == System.Text.Json.JsonValueKind.Array)
+                return e.EnumerateArray().Sum(CountUnions);
+            if (e.ValueKind != System.Text.Json.JsonValueKind.Object)
+                return 0;
+            var self = e.TryGetProperty("anyOf", out _) ||
+                       (e.TryGetProperty("type", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.Array) ? 1 : 0;
+            return self + e.EnumerateObject().Sum(p => CountUnions(p.Value));
+        }
+    }
 }

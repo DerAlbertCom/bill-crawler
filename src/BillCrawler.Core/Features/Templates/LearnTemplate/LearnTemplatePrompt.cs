@@ -8,6 +8,12 @@ internal static class LearnTemplatePrompt
 {
     public const string SchemaName = "invoice_template";
 
+    /// <summary>
+    /// Claude's structured outputs allow at most 16 nullable or union-typed parameters per schema. Missing values are
+    /// therefore empty strings; only the per-field rules stay nullable (8 unions).
+    /// </summary>
+    public const int MaxUnionParameters = 16;
+
     public const string System = """
         You turn invoices into deterministic parsing templates for an invoice-processing system.
 
@@ -15,8 +21,8 @@ internal static class LearnTemplatePrompt
         Do two things:
 
         1. Extract the invoice data from the text ("invoice"). Use ISO dates (YYYY-MM-DD) and plain decimal
-           numbers with a dot (1234.56). Use null for values the document does not contain.
-           Set isInvoice to false (and explain in reason) when the text is not an invoice, credit note or receipt,
+           numbers with a dot (1234.56). Use an empty string for values the document does not contain.
+           Set isInvoice to false (and explain in reason, otherwise leave reason empty) when the text is not an invoice, credit note or receipt,
            such as a newsletter, an order confirmation without amounts, or a shipping notice.
 
         2. Write a template ("template") that extracts the same values from this and every future invoice of the
@@ -34,10 +40,11 @@ internal static class LearnTemplatePrompt
             (e.g. "Rechnungsnummer:?\s*(?<value>[A-Z0-9-]+)"), not on the value itself. Allow for variable
             whitespace with \s* or \s+. Keep it simple and avoid nested quantifiers.
           * constant: a fixed value instead of a pattern, e.g. "EUR" when the currency is implied. Set pattern
-            to null when you use constant.
+            to an empty string when you use constant, and constant to an empty string when you use pattern.
           * type: Text, Date or Decimal.
-          * dateFormat: for Date, the .NET format of the captured text, e.g. "dd.MM.yyyy" or "d. MMMM yyyy".
-          * culture: for Date and Decimal, e.g. "de-DE" for 1.234,56 or "en-US" for 1,234.56.
+          * dateFormat: for Date, the .NET format of the captured text, e.g. "dd.MM.yyyy" or "d. MMMM yyyy";
+            otherwise an empty string.
+          * culture: for Date and Decimal, e.g. "de-DE" for 1.234,56 or "en-US" for 1,234.56; otherwise an empty string.
           * pick: First, or Last when the label appears more than once and the last occurrence is the right one
             (e.g. a final total after subtotals).
         - grossAmount is the total amount to pay including VAT. netAmount is the total without VAT, taxAmount the
@@ -71,11 +78,11 @@ internal static class LearnTemplatePrompt
           "additionalProperties": false,
           "required": ["pattern", "constant", "type", "dateFormat", "culture", "pick"],
           "properties": {
-            "pattern": { "type": ["string", "null"] },
-            "constant": { "type": ["string", "null"] },
+            "pattern": { "type": "string" },
+            "constant": { "type": "string" },
             "type": { "type": "string", "enum": ["Text", "Date", "Decimal"] },
-            "dateFormat": { "type": ["string", "null"] },
-            "culture": { "type": ["string", "null"] },
+            "dateFormat": { "type": "string" },
+            "culture": { "type": "string" },
             "pick": { "type": "string", "enum": ["First", "Last"] }
           }
         }
@@ -92,14 +99,14 @@ internal static class LearnTemplatePrompt
           "$defs": { "rule": {{Rule}} },
           "properties": {
             "isInvoice": { "type": "boolean" },
-            "reason": { "type": ["string", "null"] },
+            "reason": { "type": "string" },
             "invoice": {
               "type": "object",
               "additionalProperties": false,
               "required": ["vendorName", {{string.Join(", ", FieldNames.Select(f => $"\"{f}\""))}}],
               "properties": {
-                "vendorName": { "type": ["string", "null"] },
-                {{string.Join(",\n", FieldNames.Select(f => $"\"{f}\": {{ \"type\": [\"string\", \"null\"] }}"))}}
+                "vendorName": { "type": "string" },
+                {{string.Join(",\n", FieldNames.Select(f => $"\"{f}\": {{ \"type\": \"string\" }}"))}}
               }
             },
             "template": {
