@@ -73,6 +73,31 @@ public sealed class PlaywrightPortalRunner(
         return saved;
     }
 
+    /// <summary>Logs in (asking for a second factor if the portal wants one) and keeps the session, without downloading.</summary>
+    public async Task LoginAsync(string name, bool headless, CancellationToken ct)
+    {
+        var crawler = Find(name);
+        var credentials = CredentialsFor(crawler.Name)
+                          ?? throw new InvalidOperationException($"Portals:{crawler.Name}:Username and :Password must be set.");
+
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright, headless);
+        await using var context = await browser.NewContextAsync(ContextOptions(crawler.Name));
+        var page = await context.NewPageAsync();
+        await crawler.EnsureLoggedInAsync(page, credentials, ct);
+        await SaveSessionAsync(context, crawler.Name);
+    }
+
+    /// <summary>When the portal's browser session was last saved; null when there is none.</summary>
+    public DateTimeOffset? SessionSavedAt(string name) =>
+        File.Exists(SessionPath(name)) ? File.GetLastWriteTimeUtc(SessionPath(name)) : null;
+
+    /// <summary>The vendor's mail domain, e.g. <c>congstar.de</c>.</summary>
+    public string VendorDomain(string name) => Find(name).VendorDomain;
+
+    /// <summary>True when credentials for the portal are configured.</summary>
+    public bool HasCredentials(string name) => CredentialsFor(name) is not null;
+
     /// <summary>
     /// Files a download under the mail that announced it (one entry per invoice), or as its own portal item when no
     /// such mail is stored. False when it was stored before, in either place.

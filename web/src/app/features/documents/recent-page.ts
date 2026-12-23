@@ -9,6 +9,7 @@ import { DocumentTable } from './document-table';
 import { DocumentsApi } from './documents.api';
 import { MailFetch } from './mail-fetch';
 import { MailFetchPanel } from './mail-fetch-panel';
+import { PortalHint } from '../portals/portal-hint';
 
 export const RECENT_DAYS = 30;
 const PAGE_SIZE = 50;
@@ -16,7 +17,7 @@ const PAGE_SIZE = 50;
 /** Overview of the mails received in the last 30 days, with the actions to collect and process new ones. */
 @Component({
   selector: 'app-recent-page',
-  imports: [DatePipe, RouterLink, DocumentTable, MailFetchPanel, Pager],
+  imports: [DatePipe, RouterLink, DocumentTable, MailFetchPanel, Pager, PortalHint],
   providers: [DocumentActions],
   templateUrl: './recent-page.html',
 })

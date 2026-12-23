@@ -48,6 +48,23 @@ public class NotificationMailMatcherTests
         Assert.Equal("free", NotificationMailMatcher.Find(docs, "congstar.de", InvoiceDate, "portal:congstar:")?.SourceId);
     }
 
+    [Fact]
+    public void Lists_vendor_mails_that_have_no_invoice_file()
+    {
+        var docs = new[]
+        {
+            Mail("waiting", "noreply@info.congstar.de", InvoiceDate),
+            Mail("done", "noreply@info.congstar.de", InvoiceDate.AddDays(-30)),
+            Mail("done", "noreply@info.congstar.de", InvoiceDate.AddDays(-30), "rechnung.pdf", "portal:congstar:1") with { Kind = DocumentKind.Pdf },
+            Mail("older-waiting", "kundenservice@congstar.de", InvoiceDate.AddDays(-60)),
+            Mail("other-vendor", "billing@vodafone.de", InvoiceDate),
+        };
+
+        var waiting = NotificationMailMatcher.MailsWithoutInvoiceFile(docs, "congstar.de");
+
+        Assert.Equal(["older-waiting", "waiting"], waiting.Select(s => s.SourceId));
+    }
+
     [Theory]
     [InlineData("noreply@info.congstar.de", true)]
     [InlineData("kundenservice@congstar.de", true)]

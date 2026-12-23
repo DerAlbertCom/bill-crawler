@@ -168,3 +168,31 @@ export function errorMessage(error: unknown): string {
   if (e?.status === 504) return 'The API did not answer in time (proxy timeout).';
   return e?.error?.title ?? e?.error?.detail ?? e?.message ?? 'Unknown error';
 }
+
+export type PortalJobState = 'Running' | 'WaitingForCode' | 'Completed' | 'Cancelled' | 'Failed';
+
+/** A background portal run: login only, or login + download + processing. */
+export interface PortalJob {
+  portal: string;
+  state: PortalJobState;
+  phase: 'login' | 'downloading' | 'processing';
+  loginOnly: boolean;
+  since: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  saved: number;
+  /** What the portal said when it asked for the one-time code (e.g. where the SMS went). */
+  codePrompt: string | null;
+  error: string | null;
+}
+
+export interface PortalInfo {
+  name: string;
+  hasCredentials: boolean;
+  /** When the browser session (login) was last saved; null: never logged in. */
+  sessionSavedAt: string | null;
+  job: PortalJob | null;
+  /** Mails from the vendor (last year) without an invoice file and not marked "not an invoice": invoices still on the portal. */
+  mailsWithoutInvoice: number;
+  oldestMailWithoutInvoice: string | null;
+}
