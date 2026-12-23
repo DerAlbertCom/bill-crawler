@@ -71,8 +71,9 @@ Rules:
 4. **Not an invoice.** Keyword matching also picks up newsletters, shipping receipts and reminders. The user marks
    such a mail as `NotInvoice` (all its files). Optionally that also saves a rule (sender address, sender domain incl.
    subdomains, and/or subject text; all set conditions must match), which is applied right away to stored mails
-   that have no invoice yet and from then on during processing. A rule is checked after e-invoice detection, so
-   ZUGFeRD / XRechnung always counts as an invoice. The user's own decision (`mark` in the result: `NotInvoice` or
+   that have no invoice yet and from then on during processing. A rule is checked after e-invoice detection and
+   template matching, so ZUGFeRD / XRechnung and documents a template matches always count as invoices; a rule for a
+   sender that sends both newsletters and invoices only catches the newsletters. The user's own decision (`mark` in the result: `NotInvoice` or
    `Invoice`) is kept across reprocessing and wins over rules. Deleting a rule resets the files it marked to `New`.
 
 5. **Fetching mail.** Mails are scanned oldest first. `{data}/state/mail-fetch.{mailbox}.json` keeps the point up to which the

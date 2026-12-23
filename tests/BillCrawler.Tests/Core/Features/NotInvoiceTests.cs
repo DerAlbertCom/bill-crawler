@@ -114,6 +114,42 @@ public class NotInvoiceTests
     }
 
     [Fact]
+    public async Task A_sender_rule_does_not_hide_invoices_a_template_matches()
+    {
+        var sender = "microsoft-noreply@microsoft.com";
+        _rules.Rules.Add(new NotInvoiceRule("microsoft", sender, null, null, DateTimeOffset.UtcNow, null));
+        var newsletter = Add(new SourceInfo("mail", "ms-1", sender, "Neuigkeiten zu Ihrem Konto", DateTimeOffset.Parse("2026-12-14T08:00:00Z")),
+            "message.mail.html", DocumentKind.MailBody);
+        var invoiceSource = new SourceInfo("mail", "ms-2", sender, "Ihre Rechnung", DateTimeOffset.Parse("2026-12-15T08:00:00Z"));
+        var invoice = Add(invoiceSource, "Rechnung.pdf", DocumentKind.Pdf);
+        var invoiceBody = Add(invoiceSource, "message.mail.html", DocumentKind.MailBody);
+        var template = new ParsingTemplate
+        {
+            Id = "microsoft",
+            Match = new() { RequiredText = ["Microsoft Ireland"] },
+            Fields = new()
+            {
+                InvoiceNumber = new() { Pattern = @"Rechnungsnummer:\s*(?<value>\S+)" },
+                InvoiceDate = new() { Pattern = @"Datum:\s*(?<value>\S+)", Type = FieldType.Date },
+                GrossAmount = new() { Pattern = @"Gesamt:\s*(?<value>\S+)", Type = FieldType.Decimal, Culture = "de-DE" },
+            },
+        };
+        var texts = new Dictionary<string, string>
+        {
+            [invoice.Id] = "Microsoft Ireland\nRechnungsnummer: E0800ABC\nDatum: 15.12.2026\nGesamt: 11,90",
+        };
+        var handler = new ProcessDocuments.Handler(_store, new OneTemplate(template), _rules, new FixedText(texts),
+            NullLogger<ProcessDocuments.Handler>.Instance);
+
+        await handler.HandleAsync(new ProcessDocuments.Command(), default);
+
+        Assert.Equal(ProcessingStatus.NotInvoice, _store.Results[newsletter.Id].Status);
+        Assert.Equal(ProcessingStatus.Parsed, _store.Results[invoice.Id].Status);
+        Assert.Equal("E0800ABC", _store.Results[invoice.Id].Invoice!.InvoiceNumber);
+        Assert.Equal(ProcessingStatus.Covered, _store.Results[invoiceBody.Id].Status);
+    }
+
+    [Fact]
     public async Task Reprocessing_keeps_both_user_decisions()
     {
         _rules.Rules.Add(new NotInvoiceRule("spiegel", null, "spiegel.de", null, DateTimeOffset.UtcNow, null));
@@ -197,9 +233,17 @@ public class NotInvoiceTests
         public Task<ParsingTemplate> SaveAsync(ParsingTemplate template, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
-    private sealed class FixedText : ITextExtractor
+    private sealed class OneTemplate(ParsingTemplate template) : ITemplateStore
+    {
+        public Task<IReadOnlyList<ParsingTemplate>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ParsingTemplate>>([template]);
+        public Task<ParsingTemplate?> GetAsync(string id, CancellationToken ct = default) => Task.FromResult<ParsingTemplate?>(id == template.Id ? template : null);
+        public Task<ParsingTemplate> SaveAsync(ParsingTemplate template, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    /// <summary>The text per document id; any other document reads as a newsletter.</summary>
+    private sealed class FixedText(IReadOnlyDictionary<string, string>? texts = null) : ITextExtractor
     {
         public Task<ExtractedDocument> ExtractAsync(CollectedDocument document, CancellationToken ct = default) =>
-            Task.FromResult(new ExtractedDocument("Some newsletter text", NeedsOcr: false));
+            Task.FromResult(new ExtractedDocument(texts?.GetValueOrDefault(document.Id) ?? "Some newsletter text", NeedsOcr: false));
     }
 }
