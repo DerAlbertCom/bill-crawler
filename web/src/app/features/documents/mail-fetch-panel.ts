@@ -15,14 +15,16 @@ import { MailFetch, duration } from './mail-fetch';
         <section class="notice panel" aria-live="polite">
           <div class="head">
             <strong>
-              {{ job.phase === 'processing' ? 'Processing the new documents' : job.newMailOnly ? 'Fetching new mail' : 'Fetching mail' }}
+              {{ job.phase === 'processing' ? 'Processing the new documents'
+                : job.phase === 'portals' ? 'Downloading invoices linked in the new mails'
+                : job.newMailOnly ? 'Fetching new mail' : 'Fetching mail' }}
               @if (job.since) {
                 <span class="muted">since {{ job.since | date: 'dd.MM.yyyy' }}</span>
               }
             </strong>
             <button class="small secondary" (click)="fetch.stop()">Stop</button>
           </div>
-          @if (job.phase === 'processing') {
+          @if (job.phase !== 'fetching') {
             <progress></progress>
           } @else {
             <progress [value]="job.progress" max="1"></progress>
@@ -50,6 +52,9 @@ import { MailFetch, duration } from './mail-fetch';
           {{ job.scanned }} mails scanned, {{ job.saved }} new, {{ job.alreadyStored }} already stored,
           @if (job.skippedInFolders) {
             {{ job.skippedInFolders }} skipped in Deleted Items / Junk,
+          }
+          @if (job.fromPortals) {
+            {{ job.fromPortals }} invoice(s) downloaded from links in the new mails,
           }
           in {{ elapsed() }}.
           @if (job.state === 'Cancelled' && job.scannedThrough) {
@@ -81,7 +86,7 @@ export class MailFetchPanel {
   /** Extrapolates from the share of the time span scanned so far; mail is not spread evenly, hence "about". */
   protected readonly remaining = computed(() => {
     const job = this.fetch.job();
-    if (!job || job.phase === 'processing') return '';
+    if (!job || job.phase !== 'fetching') return '';
     const p = job.progress;
     if (p < 0.02 || this.elapsedMs() < 5000) return 'estimating time left…';
     return `about ${duration((this.elapsedMs() * (1 - p)) / p)} left`;

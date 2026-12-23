@@ -1,6 +1,8 @@
 using System.CommandLine;
 using BillCrawler.Cli.Hosting;
 using BillCrawler.Core.Features.Mail;
+using BillCrawler.Core.Shared.Storage;
+using BillCrawler.Infrastructure.Portals;
 using Microsoft.Extensions.DependencyInjection;
 using Fetch = BillCrawler.Core.Features.Mail.FetchInvoices.FetchInvoices;
 using Login = BillCrawler.Core.Features.Mail.Login.Login;
@@ -56,6 +58,9 @@ public sealed class FetchInvoicesCommand : ICliCommand
             Console.WriteLine($"Scanned {result.Scanned} mails from {result.Since:yyyy-MM-dd HH:mm}: {result.Candidates} invoice candidates, {result.Saved} saved, {result.AlreadyStored} already stored.");
             if (result.SkippedInFolders > 0)
                 Console.WriteLine($"Skipped {result.SkippedInFolders} mails in Mail:SkipFolders (by default Deleted Items and Junk).");
+            if (result.Mails.Select(m => m.Stored).OfType<SourceInfo>().ToList() is { Count: > 0 } stored
+                && await services.GetRequiredService<PlaywrightPortalRunner>().RunForMailsAsync(stored, ct) is > 0 and var fromPortals)
+                Console.WriteLine($"{fromPortals} invoice(s) downloaded from links in the new mails (portals without login).");
             if (result.More)
                 Console.WriteLine(parse.GetValue(since) is null
                     ? "More mail to scan: run `mail fetch` again to continue."

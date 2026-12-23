@@ -27,6 +27,9 @@
             @for (d of g.documents; track d.id; let i = $index) {
               <li>
                 <a [href]="fileUrl(d)" (click)="view($event, g, i)">{{ d.fileName }}</a>
+                @if (d.joinedFrom) {
+                  <span class="muted joined" title="{{ d.subject }}">from {{ d.sender }}</span>
+                }
                 @if (g.documents.length > 1) {
                   <span class="status small" [attr.data-status]="d.status">{{ d.status }}</span>
                 }

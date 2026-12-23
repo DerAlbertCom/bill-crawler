@@ -33,7 +33,9 @@ const POLL_MS = 1000;
           <tr>
             <td><strong>{{ p.name }}</strong></td>
             <td>
-              @if (!p.hasCredentials) {
+              @if (!p.needsLogin) {
+                <span class="muted">not needed (links in the mails)</span>
+              } @else if (!p.hasCredentials) {
                 <span class="error-text">no credentials configured</span>
               } @else if (p.sessionSavedAt) {
                 session saved {{ p.sessionSavedAt | date: 'dd.MM.yyyy HH:mm' }}
@@ -51,8 +53,10 @@ const POLL_MS = 1000;
             </td>
             <td><input type="date" [(ngModel)]="since[p.name]" [disabled]="active(p.job)" /></td>
             <td class="actions">
-              <button class="small secondary" (click)="start(p, true)" [disabled]="!p.hasCredentials || active(p.job)">Log in</button>
-              <button class="small" (click)="start(p, false)" [disabled]="!p.hasCredentials || active(p.job)">Fetch invoices</button>
+              @if (p.needsLogin) {
+                <button class="small secondary" (click)="start(p, true)" [disabled]="!p.hasCredentials || active(p.job)">Log in</button>
+              }
+              <button class="small" (click)="start(p, false)" [disabled]="(p.needsLogin && !p.hasCredentials) || active(p.job)">Fetch invoices</button>
             </td>
           </tr>
           @if (p.job; as job) {
@@ -135,7 +139,9 @@ export class PortalsPage {
   protected phaseText(job: PortalJob) {
     switch (job.phase) {
       case 'login': return 'Logging in…';
-      case 'downloading': return 'Logging in and downloading invoices…';
+      case 'downloading': return this.portals().find((p) => p.name === job.portal)?.needsLogin === false
+        ? 'Downloading invoices…'
+        : 'Logging in and downloading invoices…';
       default: return `Processing ${job.saved} new invoice(s)…`;
     }
   }

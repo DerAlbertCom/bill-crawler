@@ -14,16 +14,22 @@ public enum DocumentKind
 
 /// <summary>Where a document came from (mailbox, web portal, provider API).</summary>
 /// <param name="Folder">The mailbox folder the mail was in when last seen (display name, e.g. "Posteingang").</param>
+/// <param name="JoinedTo">Group id (<see cref="GroupIdOf"/>) of another item this one belongs to, e.g. a PayPal receipt
+/// joined into the vendor's invoice mail. The two show as one entry and are counted once.</param>
 public sealed record SourceInfo(
     string SourceType,
     string SourceId,
     string? Sender,
     string? Subject,
     DateTimeOffset? ReceivedAt,
-    string? Folder = null)
+    string? Folder = null,
+    string? JoinedTo = null)
 {
     /// <summary>Same for all files of one source item (e.g. a mail with its attachments and body).</summary>
     public static string GroupIdOf(SourceInfo source) => $"{source.SourceType}:{source.SourceId}";
+
+    /// <summary>The entry the item shows under: the item it was joined to, otherwise its own group.</summary>
+    public static string EntryIdOf(SourceInfo source) => source.JoinedTo ?? GroupIdOf(source);
 }
 
 /// <summary>A file a source has collected and the store has saved.</summary>

@@ -84,4 +84,5 @@ window. The HAR shows the requests the crawler has to repeat. It holds session c
 
 | Portal | Notes |
 |---|---|
+| `paddle` | No login. Paddle mails ("Your Sizzy invoice") link to an invoice page on `my.paddle.com` without a PDF; the crawler opens the link of each stored Paddle mail and prints the page to PDF (headless only), filed under that mail. Runs on its own for each new Paddle mail a mail fetch stores (web UI and `mail fetch`); `portals run paddle` catches up older mails. |
 | `congstar` | No public API; invoice mails carry no PDF. Logs in via the browser form at `sso.congstar.de` (Keycloak), with an SMS code asked on the console, then reads the site's JSON API (`/customer-bills-api/v2/bills`, `/v2/pdf/{id}`). The session lasts about an hour, so most runs need a new SMS code. |

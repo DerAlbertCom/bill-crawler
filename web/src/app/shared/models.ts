@@ -42,6 +42,8 @@ export interface DocumentItem {
   mark: UserMark | null;
   /** The mailbox folder the mail was in when last fetched. */
   folder?: string | null;
+  /** The file's own item when it was joined into this entry (a PayPal receipt in the vendor's invoice mail). */
+  joinedFrom?: string | null;
 }
 
 /** All files of one source item (a mail and its attachments), counted as one invoice. Grouped by the API. */
@@ -129,7 +131,8 @@ export interface ParsingTemplate {
 /** The background mail fetch, as GET /api/mail/fetch/job reports it. */
 export interface MailFetchJob {
   state: 'Running' | 'Completed' | 'Cancelled' | 'Failed';
-  phase: 'fetching' | 'processing';
+  /** portals: downloading the invoices linked in the new mails (portals without login, e.g. Paddle). */
+  phase: 'fetching' | 'portals' | 'processing';
   newMailOnly: boolean;
   since: string | null;
   startedAt: string;
@@ -144,6 +147,8 @@ export interface MailFetchJob {
   error: string | null;
   /** Mails left out because they are in Deleted Items, Junk or another skipped folder. */
   skippedInFolders: number;
+  /** Invoices downloaded from links in the new mails (portals without login). */
+  fromPortals: number;
 }
 
 /** Every mail received before `scannedThrough` has been looked at; new mail is fetched from there. */
@@ -188,6 +193,8 @@ export interface PortalJob {
 
 export interface PortalInfo {
   name: string;
+  /** False: the invoices open without an account (links in the vendor's mails), no credentials or login needed. */
+  needsLogin: boolean;
   hasCredentials: boolean;
   /** When the browser session (login) was last saved; null: never logged in. */
   sessionSavedAt: string | null;

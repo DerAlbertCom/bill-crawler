@@ -22,7 +22,9 @@ public static class FetchInvoices
     /// <param name="Since">Scan mails received on or after this point. Null: new mail since the last fetch.</param>
     public sealed record Command(DateTimeOffset? Since = null, int MaxMessages = 500, bool DryRun = false);
 
-    public sealed record FoundMail(DateTimeOffset? ReceivedAt, string? Sender, string? Subject, IReadOnlyList<string> Files, bool AlreadyStored);
+    /// <param name="Stored">The stored item, for a mail this run saved; null for known mails and in a dry run.</param>
+    public sealed record FoundMail(DateTimeOffset? ReceivedAt, string? Sender, string? Subject, IReadOnlyList<string> Files, bool AlreadyStored,
+        SourceInfo? Stored = null);
 
     /// <summary>Running figures of one run, reported after every mail.</summary>
     public sealed record Progress(int Scanned, int Saved, int AlreadyStored, DateTimeOffset? ScannedThrough, int SkippedInFolders = 0);
@@ -152,7 +154,7 @@ public static class FetchInvoices
 
                 await store.SaveAsync(source, files, ct);
                 saved++;
-                found.Add(new FoundMail(mail.ReceivedAt, mail.Sender, mail.Subject, files.Select(f => f.FileName).ToList(), false));
+                found.Add(new FoundMail(mail.ReceivedAt, mail.Sender, mail.Subject, files.Select(f => f.FileName).ToList(), false, source));
                 logger.LogInformation("Stored {Count} file(s) from '{Subject}' ({Sender})", files.Count, mail.Subject, mail.Sender);
             }
         }

@@ -22,6 +22,8 @@ public class FetchInvoicesTests
 
         Assert.Equal(1, result.Saved);
         Assert.Equal(["Ihre Rechnung"], store.Saved.Select(s => s.Subject));
+        // The stored item goes along, so login-free portals (Paddle) can follow the links in exactly the new mails.
+        Assert.Equal(store.Saved, result.Mails.Select(m => m.Stored).OfType<SourceInfo>());
     }
 
     [Fact]

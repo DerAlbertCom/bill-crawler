@@ -26,6 +26,8 @@ public static class SearchDocuments
         int Page = 1,
         int PageSize = 50);
 
+    /// <param name="GroupId">The entry the file shows under: its own item, or the item it was joined to.</param>
+    /// <param name="JoinedFrom">The file's own item when it was joined into another (a PayPal receipt in the vendor's invoice).</param>
     public sealed record Item(
         string Id,
         string GroupId,
@@ -40,10 +42,11 @@ public static class SearchDocuments
         InvoiceData? Invoice,
         string? RuleId,
         UserMark? Mark,
-        string? Folder = null);
+        string? Folder = null,
+        string? JoinedFrom = null);
 
     /// <summary>All files of one source item, counted as one invoice.</summary>
-    /// <param name="Documents">Viewing order: the invoice first, the mail body last.</param>
+    /// <param name="Documents">Viewing order: the invoice first, the mail body last, then files joined in from other items.</param>
     /// <param name="Status">The best status of its files: one parsed file makes the whole mail parsed.</param>
     /// <param name="Invoice">From the most reliable parsed file: e-invoice XML beats text extraction.</param>
     public sealed record Group(
@@ -88,9 +91,10 @@ public static class SearchDocuments
                 if (query.Source is { Length: > 0 } source && !string.Equals(doc.Source.SourceType, source, StringComparison.OrdinalIgnoreCase))
                     continue;
                 var result = await store.GetResultAsync(doc, ct);
-                items.Add(new Item(doc.Id, SourceInfo.GroupIdOf(doc.Source), doc.FileName, doc.Kind, doc.Source.SourceType, doc.Source.Sender,
+                items.Add(new Item(doc.Id, SourceInfo.EntryIdOf(doc.Source), doc.FileName, doc.Kind, doc.Source.SourceType, doc.Source.Sender,
                     doc.Source.Subject, doc.Source.ReceivedAt, result?.Status ?? ProcessingStatus.New, result?.TemplateId, result?.Invoice,
-                    result?.RuleId, result?.Mark, doc.Source.Folder));
+                    result?.RuleId, result?.Mark, doc.Source.Folder,
+                    doc.Source.JoinedTo is null ? null : SourceInfo.GroupIdOf(doc.Source)));
             }
 
             var matches = GroupFiles(items).Where(g => Matches(g, words)).ToList();
@@ -149,11 +153,13 @@ public static class SearchDocuments
         items.GroupBy(i => i.GroupId).Select(g =>
         {
             var documents = g
-                .OrderBy(d => d.Status != ProcessingStatus.Parsed)
+                .OrderBy(d => d.JoinedFrom is not null)
+                .ThenBy(d => d.Status != ProcessingStatus.Parsed)
                 .ThenBy(d => ViewRank(d.Kind))
                 .ThenBy(d => d.FileName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            var first = documents[0];
+            // Sender, subject and date are the entry's own, not those of a receipt joined into it.
+            var first = documents.FirstOrDefault(d => d.JoinedFrom is null) ?? documents[0];
             return new Group(
                 g.Key,
                 documents,
@@ -162,7 +168,7 @@ public static class SearchDocuments
                 first.Subject,
                 first.SourceType,
                 first.ReceivedAt,
-                g.Where(d => d.Invoice is not null).OrderBy(d => DataRank(d.Kind)).FirstOrDefault()?.Invoice,
+                g.Where(d => d.Invoice is not null).OrderBy(d => d.JoinedFrom is not null).ThenBy(d => DataRank(d.Kind)).FirstOrDefault()?.Invoice,
                 g.FirstOrDefault(d => d.RuleId is not null)?.RuleId,
                 g.FirstOrDefault(d => d.Mark is not null)?.Mark,
                 first.Folder);
@@ -178,7 +184,9 @@ public static class SearchDocuments
             g.Sender, g.Subject, g.Folder, invoice?.VendorName, invoice?.InvoiceNumber, invoice?.CustomerNumber,
             invoice?.GrossAmount?.ToString("0.00", CultureInfo.InvariantCulture),
             invoice?.GrossAmount?.ToString("0.00", CultureInfo.GetCultureInfo("de-DE")),
-        }.Concat(g.Documents.Select(d => d.FileName)).Where(s => !string.IsNullOrEmpty(s)));
+        }.Concat(g.Documents.Select(d => d.FileName))
+            .Concat(g.Documents.Where(d => d.JoinedFrom is not null).SelectMany(d => new[] { d.Sender, d.Subject }))
+            .Where(s => !string.IsNullOrEmpty(s)));
         return words.All(w => haystack.Contains(w, StringComparison.OrdinalIgnoreCase));
     }
 }
