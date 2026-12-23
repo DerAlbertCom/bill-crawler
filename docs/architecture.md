@@ -110,7 +110,10 @@ Rules:
    - **Portals without login.** Some vendors link a public invoice page in their mail (Paddle: `my.paddle.com/receipt/…`,
      no PDF offered). Such a crawler sets `NeedsLogin = false`, reads the link from the stored mail, prints the page to
      PDF with Chromium and names that mail in `PortalDownload.Mail`, so the PDF lands in exactly that mail.
-   - **Manual runs only, for now.** Portal runs are started on demand (Portals page or `portals run`), separate from
+     These need no person at hand, so a mail fetch runs them right away for the mails it has just stored
+     (`PlaywrightPortalRunner.RunForMailsAsync`, phase `portals` of the API's fetch job, and after `mail fetch` in
+     the CLI), only for mails from the portal's vendor domain. A failing portal is logged and does not fail the fetch.
+   - **Portals with login run manually, for now.** Portal runs are started on demand (Portals page or `portals run`), separate from
      the mail fetch. The documents page only shows a hint when a vendor's mail has no invoice file yet. Running the
      portals after a mail fetch or on a schedule may come later (see open points); `PortalJobs` can be started from
      there.

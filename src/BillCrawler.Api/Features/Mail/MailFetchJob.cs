@@ -1,4 +1,6 @@
 using BillCrawler.Core.Features.Mail;
+using BillCrawler.Core.Shared.Storage;
+using BillCrawler.Infrastructure.Portals;
 using Fetch = BillCrawler.Core.Features.Mail.FetchInvoices.FetchInvoices;
 using Process = BillCrawler.Core.Features.Documents.ProcessDocuments.ProcessDocuments;
 
@@ -16,7 +18,8 @@ public enum MailFetchJobState
 /// <param name="Since">Where the run started; mails are scanned oldest first from here.</param>
 /// <param name="ScannedThrough">Received time of the last mail looked at: how far the run has come.</param>
 /// <param name="Progress">0–1, the share of the time span from <paramref name="Since"/> to the start of the run that is scanned. Mail is not spread evenly, so it is an estimate.</param>
-/// <param name="Phase"><c>fetching</c> or <c>processing</c>.</param>
+/// <param name="Phase"><c>fetching</c>, <c>portals</c> (invoices linked in the new mails, e.g. Paddle) or <c>processing</c>.</param>
+/// <param name="FromPortals">Invoices the login-free portals downloaded for the new mails.</param>
 public sealed record MailFetchJobStatus(
     MailFetchJobState State,
     string Phase,
@@ -30,7 +33,8 @@ public sealed record MailFetchJobStatus(
     DateTimeOffset? ScannedThrough,
     double Progress,
     string? Error,
-    int SkippedInFolders = 0);
+    int SkippedInFolders = 0,
+    int FromPortals = 0);
 
 /// <summary>
 /// Runs a mail fetch in the background, batch after batch until the mailbox is scanned through, then processes the
@@ -90,6 +94,7 @@ public sealed class MailFetchJob(
     {
         var fetch = services.GetRequiredService<Fetch.Handler>();
         int scanned = 0, saved = 0, known = 0, skipped = 0;
+        var stored = new List<SourceInfo>();
         try
         {
             var from = since;
@@ -112,11 +117,19 @@ public sealed class MailFetchJob(
                 saved += result.Saved;
                 known += result.AlreadyStored;
                 skipped += result.SkippedInFolders;
+                stored.AddRange(result.Mails.Select(m => m.Stored).OfType<SourceInfo>());
                 // The first batch of "new mail" tells where it started.
                 Update(s => s with { Since = s.Since ?? result.Since });
                 if (!result.More || result.ScannedThrough is null)
                     break;
                 from = result.ScannedThrough;
+            }
+
+            if (stored.Count > 0)
+            {
+                Update(s => s with { Phase = "portals", Progress = 1 });
+                var fromPortals = await services.GetRequiredService<PlaywrightPortalRunner>().RunForMailsAsync(stored, ct);
+                Update(s => s with { FromPortals = fromPortals });
             }
 
             Update(s => s with { Phase = "processing", Progress = 1 });

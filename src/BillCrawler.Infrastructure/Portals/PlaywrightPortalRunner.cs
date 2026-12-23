@@ -31,6 +31,13 @@ public interface IPortalCrawler
     /// <summary>False for a portal whose invoices open without an account (links in the vendor's mails).</summary>
     bool NeedsLogin => true;
 
+    /// <summary>
+    /// For a portal without login: downloads the invoices linked in these stored mails (all from <see cref="VendorDomain"/>).
+    /// The mail fetch calls it for the mails it has just stored.
+    /// </summary>
+    IAsyncEnumerable<PortalDownload> DownloadForMailsAsync(IPage page, IReadOnlyList<SourceInfo> mails, CancellationToken ct) =>
+        throw new NotSupportedException($"{Name} cannot download for single mails.");
+
     /// <summary>Opens <see cref="StartUrl"/> and logs in if the portal asks for it.</summary>
     Task EnsureLoggedInAsync(IPage page, PortalCredentials credentials, CancellationToken ct);
 
@@ -73,6 +80,45 @@ public sealed class PlaywrightPortalRunner(
         finally
         {
             await SaveSessionAsync(context, crawler.Name);
+        }
+        return saved;
+    }
+
+    /// <summary>
+    /// Runs every portal that needs no login for those of <paramref name="mails"/> that come from its vendor, e.g. Paddle
+    /// for a new "Your Sizzy invoice" mail, right after a mail fetch stored them. A failing portal is logged and skipped,
+    /// so it never fails the fetch.
+    /// </summary>
+    /// <returns>Number of invoices stored.</returns>
+    public async Task<int> RunForMailsAsync(IReadOnlyList<SourceInfo> mails, CancellationToken ct)
+    {
+        var work = crawlers
+            .Where(c => !c.NeedsLogin)
+            .Select(c => (Crawler: c, Mails: mails.Where(m => NotificationMailMatcher.IsFromDomain(m.Sender, c.VendorDomain)).ToList()))
+            .Where(w => w.Mails.Count > 0)
+            .ToList();
+        if (work.Count == 0)
+            return 0;
+
+        var saved = 0;
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright, headless: true);
+        foreach (var (crawler, vendorMails) in work)
+        {
+            try
+            {
+                await using var context = await browser.NewContextAsync(ContextOptions(crawler.Name));
+                var page = await context.NewPageAsync();
+                await foreach (var download in crawler.DownloadForMailsAsync(page, vendorMails, ct))
+                {
+                    if (await StoreAsync(crawler, download, ct))
+                        saved++;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "{Portal}: fetching the invoices of {Count} new mail(s) failed", crawler.Name, vendorMails.Count);
+            }
         }
         return saved;
     }

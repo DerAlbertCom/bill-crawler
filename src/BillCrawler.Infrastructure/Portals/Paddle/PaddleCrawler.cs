@@ -29,10 +29,31 @@ public sealed partial class PaddleCrawler(IDocumentStore store, ILogger<PaddleCr
         [EnumeratorCancellation] CancellationToken ct)
     {
         var documents = await store.ListAsync(since, null, ct).ToListAsync(ct);
+        await foreach (var download in DownloadAsync(page, documents, _ => true, ct))
+            yield return download;
+    }
+
+    public async IAsyncEnumerable<PortalDownload> DownloadForMailsAsync(IPage page, IReadOnlyList<SourceInfo> mails,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (mails.Count == 0)
+            yield break;
+        var wanted = mails.Select(SourceInfo.GroupIdOf).ToHashSet();
+        var from = mails.Min(m => m.ReceivedAt) ?? DateTimeOffset.MinValue;
+        var to = mails.Max(m => m.ReceivedAt) ?? DateTimeOffset.MaxValue;
+        var documents = await store.ListAsync(from.AddDays(-1), to.AddDays(1), ct).ToListAsync(ct);
+        await foreach (var download in DownloadAsync(page, documents, wanted.Contains, ct))
+            yield return download;
+    }
+
+    /// <summary>Prints the linked invoice of each Paddle mail among <paramref name="documents"/> that has no PDF from here yet.</summary>
+    private async IAsyncEnumerable<PortalDownload> DownloadAsync(IPage page, IReadOnlyList<CollectedDocument> documents, Func<string, bool> include,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
         var mails = documents
             .Where(d => d.Source.SourceType == "mail" && NotificationMailMatcher.IsFromDomain(d.Source.Sender, VendorDomain))
             .GroupBy(d => SourceInfo.GroupIdOf(d.Source))
-            .Where(g => !g.Any(d => d.Origin?.StartsWith(OriginPrefix, StringComparison.Ordinal) == true))
+            .Where(g => include(g.Key) && !g.Any(d => d.Origin?.StartsWith(OriginPrefix, StringComparison.Ordinal) == true))
             .OrderBy(g => g.First().Source.ReceivedAt)
             .ToList();
         logger.LogInformation("paddle: {Count} mail(s) without invoice PDF", mails.Count);
