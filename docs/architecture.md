@@ -107,6 +107,10 @@ Rules:
      vendor's domain incl. subdomains, received 1 day before to 7 days after the invoice date, closest wins;
      `NotificationMailMatcher`). Each added file keeps its `origin` (`portal:{name}:{invoice-id}`) in `meta.json`,
      so a rerun adds nothing. Without such a mail the PDF is stored as its own `portal@{domain}` item.
+     A crawler that knows the announcing mail better than the date window names it in `PortalDownload.Mail`: EWE Go
+     (`api-portal.ewe-go.de` GraphQL) has no invoice date in its API and sends the mail up to eight days after the
+     billing month, so `EweGoCrawler` picks the mail by the month in its subject and skips invoices whose origin is
+     already stored.
    - **Portals without login.** Some vendors link a public invoice in their mail: a page without PDF (Paddle:
      `my.paddle.com/receipt/…`) or the PDF itself (EasyPark: `epic-api.easyparksystem.net/…/receipt.pdf`). Such a
      crawler derives from `MailLinkCrawler` (`NeedsLogin = false`): it finds the link in each stored vendor mail without
@@ -163,7 +167,7 @@ AI-written regexes run with a 1 s timeout. Invoice XML is parsed with DTDs prohi
 ## Open points
 
 - OCR for scans (images and image-only PDFs, status `NeedsOcr`), e.g. Tesseract in Infrastructure.
-- More portal crawlers (`IPortalCrawler` implementations; congstar is the first).
+- More portal crawlers (`IPortalCrawler` implementations; congstar and EWE Go so far).
 - Running the portals automatically after a mail fetch or on a time-based schedule (deferred: manual for now).
 - Links in mail bodies ("download your invoice") → follow them with Playwright (done for Paddle and EasyPark; more vendors as
   crawlers).

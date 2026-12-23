@@ -114,7 +114,11 @@ public sealed class PdfHtmlTextExtractor : ITextExtractor
         var xmlFiles = files.Where(f => f.Name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)).ToList();
         var file = xmlFiles.FirstOrDefault(f => EInvoiceXmlReader.KnownEmbeddedFileNames.Contains(f.Name, StringComparer.OrdinalIgnoreCase))
                    ?? xmlFiles.FirstOrDefault();
-        return file is null ? null : Encoding.UTF8.GetString(file.Bytes.ToArray());
+        if (file is null)
+            return null;
+        // Honours a byte order mark (EWE Go's xrechnung.xml starts with the UTF-8 one).
+        using var reader = new StreamReader(new MemoryStream(file.Bytes.ToArray()), Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
     }
 
     public static string HtmlToText(string html)

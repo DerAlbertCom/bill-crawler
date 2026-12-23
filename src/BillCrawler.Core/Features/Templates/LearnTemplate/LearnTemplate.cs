@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using BillCrawler.Core.Shared.Ai;
+using BillCrawler.Core.Shared.EInvoices;
 using BillCrawler.Core.Shared.Storage;
 using BillCrawler.Core.Shared.Templates;
 using BillCrawler.Core.Shared.Text;
@@ -41,7 +42,8 @@ public static class LearnTemplate
         {
             var doc = await store.GetAsync(command.DocumentId, ct) ?? throw new KeyNotFoundException($"Document '{command.DocumentId}' not found.");
             var text = await extractor.ExtractAsync(doc, ct);
-            if (text.EmbeddedInvoiceXml is not null)
+            // Only XML the reader understands makes a template unnecessary; other embedded XML is no reason to refuse.
+            if (text.EmbeddedInvoiceXml is { } xml && EInvoiceXmlReader.TryRead(xml, out _))
                 return Fail("The document carries a structured e-invoice (ZUGFeRD / XRechnung); it is read directly and needs no template.");
             if (text.NeedsOcr)
                 return Fail("The document has no text layer; OCR is required before a template can be learned.");
