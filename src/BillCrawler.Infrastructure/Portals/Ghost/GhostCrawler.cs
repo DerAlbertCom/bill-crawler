@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using BillCrawler.Core.Features.Mail;
 using BillCrawler.Core.Shared.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -18,7 +19,8 @@ namespace BillCrawler.Infrastructure.Portals.Ghost;
 /// The crawler makes the same calls as Ghost Admin and the billing app, without clicking through pages:
 /// <list type="number">
 /// <item>Ghost Admin login: <c>POST /ghost/api/admin/session/</c>. A new device has to confirm a 6-digit code Ghost
-/// mails to the owner (<c>Needs2FAError</c>, then <c>PUT /session/verify/</c>). The session cookie lives six months.</item>
+/// mails to the owner (<c>Needs2FAError</c>, then <c>PUT /session/verify/</c>); the crawler reads it from the connected
+/// mailbox and asks a person only when that fails. The session cookie lives six months.</item>
 /// <item><c>GET /ghost/api/admin/identities/?audience=billing</c> gives a JWT for the billing app (valid 5 minutes).</item>
 /// <item><c>billing.ghost.org/api/billing-session</c>, <c>get-subscription</c> (the billing user id) and
 /// <c>get-invoices</c> (date, amount and Stripe hosted invoice link of each invoice).</item>
@@ -31,11 +33,15 @@ namespace BillCrawler.Infrastructure.Portals.Ghost;
 public sealed partial class GhostCrawler(
     IConfiguration configuration,
     ISecondFactorPrompt secondFactor,
+    MailedCodeReader mailedCodes,
     IDocumentStore store,
     ILogger<GhostCrawler> logger) : IPortalCrawler
 {
     private const string BillingOrigin = "https://billing.ghost.org";
     private const string StripeOrigin = "https://invoice.stripe.com";
+
+    /// <summary>How long to wait for the sign-in code mail before asking a person.</summary>
+    private static readonly TimeSpan CodeMailTimeout = TimeSpan.FromMinutes(3);
 
     public string Name => "ghost";
     public string VendorDomain => "ghost.org";
@@ -104,7 +110,7 @@ public sealed partial class GhostCrawler(
 
     /// <summary>
     /// Signs in to Ghost Admin unless the kept session is still valid. A new device needs the code Ghost mails to the
-    /// owner; it is asked for like an SMS code.
+    /// owner: it is read from the connected mailbox, or asked for like an SMS code when that does not work.
     /// </summary>
     public async Task EnsureLoggedInAsync(IPage page, PortalCredentials credentials, CancellationToken ct)
     {
@@ -113,6 +119,7 @@ public sealed partial class GhostCrawler(
             return;
 
         logger.LogInformation("ghost: logging in to {Site}", SiteUrl);
+        var requestedAt = DateTimeOffset.UtcNow;
         var (status, answer) = await admin.SendAsync("POST", "session/", new { username = credentials.Username, password = credentials.Password });
         if (status is not (>= 200 and < 300))
         {
@@ -120,7 +127,12 @@ public sealed partial class GhostCrawler(
             if (error?.Type != "Needs2FAError")
                 throw new InvalidOperationException($"ghost: login refused (HTTP {status}): {error?.Message ?? "no reason given"}");
 
-            var code = new string((await secondFactor.AskForCodeAsync(Name, error.Context ?? error.Message, ct)).Where(char.IsAsciiDigit).ToArray());
+            logger.LogInformation("ghost: waiting up to {Minutes} minutes for the sign-in code mail", CodeMailTimeout.TotalMinutes);
+            var code = await mailedCodes.WaitForCodeAsync(SignInCodeFrom, requestedAt, CodeMailTimeout, ct);
+            if (code is null)
+                code = new string((await secondFactor.AskForCodeAsync(Name, error.Context ?? error.Message, ct)).Where(char.IsAsciiDigit).ToArray());
+            else
+                logger.LogInformation("ghost: took the sign-in code from the mail");
             (status, answer) = await admin.SendAsync("PUT", "session/verify/", new { token = code });
             if (status is not (>= 200 and < 300))
                 throw new InvalidOperationException($"ghost: the sign-in code was not accepted (HTTP {status}): {ParseError(answer)?.Message ?? "no reason given"}");
@@ -132,6 +144,28 @@ public sealed partial class GhostCrawler(
         if (Uri.TryCreate(page.Url, UriKind.Absolute, out var current) && current.Host == SiteUrl.Host)
             await page.ReloadAsync();
     }
+
+    /// <summary>
+    /// The code of Ghost's sign-in mail: from <c>{site}@ghost.io</c>, subject "770718 is your Ghost sign in verification
+    /// code" (the body is in the site's language, "Anmeldebestätigung"). Null for any other mail.
+    /// </summary>
+    public static string? SignInCodeFrom(MailSummary mail)
+    {
+        if (!NotificationMailMatcher.IsFromDomain(mail.Sender, "ghost.io"))
+            return null;
+        foreach (var text in new[] { mail.Subject, mail.Preview })
+        {
+            if (text is not null && SignInCodeKeywords().IsMatch(text) && SixDigits().Match(text) is { Success: true } code)
+                return code.Value;
+        }
+        return null;
+    }
+
+    [GeneratedRegex(@"verification code|sign[- ]in code|Bestätigungscode|Anmeldebestätigung", RegexOptions.IgnoreCase)]
+    private static partial Regex SignInCodeKeywords();
+
+    [GeneratedRegex(@"(?<!\d)\d{6}(?!\d)")]
+    private static partial Regex SixDigits();
 
     // ---- parsing ---------------------------------------------------------------------------------------------------
 

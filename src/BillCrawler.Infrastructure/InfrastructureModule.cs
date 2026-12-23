@@ -38,6 +38,7 @@ public static class InfrastructureModule
 
         services.AddAiProviders(configuration);
 
+        services.AddSingleton<MailedCodeReader>();
         // One IPortalCrawler per vendor portal.
         services.AddSingleton<IPortalCrawler, CongstarCrawler>();
         services.AddSingleton<IPortalCrawler, PaddleCrawler>();
