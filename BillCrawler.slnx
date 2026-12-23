@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BillCrawler.Api/BillCrawler.Api.csproj" />
+    <Project Path="src/BillCrawler.Cli/BillCrawler.Cli.csproj" />
+    <Project Path="src/BillCrawler.Core/BillCrawler.Core.csproj" />
+    <Project Path="src/BillCrawler.Infrastructure/BillCrawler.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BillCrawler.Tests/BillCrawler.Tests.csproj" />
+  </Folder>
+</Solution>

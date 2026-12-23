@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\BillCrawler.Core\BillCrawler.Core.csproj" />
+    <ProjectReference Include="..\BillCrawler.Infrastructure\BillCrawler.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="11.0.1" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <UserSecretsId>bill-crawler</UserSecretsId>
+  </PropertyGroup>
+
+</Project>

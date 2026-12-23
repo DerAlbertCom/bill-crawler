@@ -1,0 +1,88 @@
+<header class="toolbar">
+  <h2>Documents</h2>
+  <div class="actions">
+    <button (click)="fetchMail()" [disabled]="busy()">Fetch mail</button>
+    <button (click)="process(false)" [disabled]="busy()">Process new</button>
+    <button (click)="process(true)" [disabled]="busy()" class="secondary">Reprocess all</button>
+    <label class="button secondary" [class.disabled]="busy()">
+      Import files
+      <input type="file" multiple accept=".pdf,.xml,.html,.htm,.png,.jpg,.jpeg,.tif,.tiff" (change)="import($event)" hidden />
+    </label>
+  </div>
+</header>
+
+@if (busy(); as label) {
+  <p class="notice">{{ label }}…</p>
+}
+@if (message(); as m) {
+  <p class="notice" [class.error]="m.error">{{ m.text }}</p>
+}
+
+<nav class="filters">
+  <button class="chip" [class.active]="filter() === null" (click)="filter.set(null)">All ({{ documents().length }})</button>
+  @for (s of statuses; track s) {
+    @if (counts().get(s); as n) {
+      <button class="chip" [class.active]="filter() === s" [attr.data-status]="s" (click)="filter.set(s)">{{ s }} ({{ n }})</button>
+    }
+  }
+</nav>
+
+<table>
+  <thead>
+    <tr>
+      <th>Received</th>
+      <th>Sender / Subject</th>
+      <th>File</th>
+      <th>Status</th>
+      <th>Vendor</th>
+      <th>Invoice no.</th>
+      <th>Date</th>
+      <th class="num">Gross</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    @for (d of visible(); track d.id) {
+      <tr>
+        <td>{{ d.receivedAt | date: 'dd.MM.yyyy' }}</td>
+        <td>
+          <div>{{ d.sender ?? d.sourceType }}</div>
+          <div class="muted">{{ d.subject }}</div>
+        </td>
+        <td><a [href]="fileUrl(d)" target="_blank" rel="noopener">{{ d.fileName }}</a></td>
+        <td>
+          <span class="status" [attr.data-status]="d.status">{{ d.status }}</span>
+          @if (d.invoice?.origin; as origin) {
+            <div class="muted">{{ origin }}</div>
+          }
+        </td>
+        <td>{{ d.invoice?.vendorName }}</td>
+        <td>{{ d.invoice?.invoiceNumber }}</td>
+        <td>{{ d.invoice?.invoiceDate | date: 'dd.MM.yyyy' }}</td>
+        <td class="num">
+          @if (d.invoice?.grossAmount != null) {
+            {{ d.invoice!.grossAmount | currency: (d.invoice!.currency ?? 'EUR') }}
+          }
+        </td>
+        <td>
+          @if (d.status === 'NeedsTemplate' || d.status === 'ParseFailed') {
+            <button class="small" (click)="learn(d)" [disabled]="busy()">Learn template</button>
+          }
+        </td>
+      </tr>
+    } @empty {
+      <tr>
+        <td colspan="9" class="empty">No documents yet. Fetch mail or import files.</td>
+      </tr>
+    }
+  </tbody>
+  @if (visible().length) {
+    <tfoot>
+      <tr>
+        <td colspan="7">Total of the listed invoices</td>
+        <td class="num">{{ total() | currency: 'EUR' }}</td>
+        <td></td>
+      </tr>
+    </tfoot>
+  }
+</table>
