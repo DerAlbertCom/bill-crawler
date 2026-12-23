@@ -1,32 +1,3 @@
-<header class="toolbar">
-  <h2>Documents</h2>
-  <div class="actions">
-    <button (click)="fetchMail()" [disabled]="busy()">Fetch mail</button>
-    <button (click)="process(false)" [disabled]="busy()">Process new</button>
-    <button (click)="process(true)" [disabled]="busy()" class="secondary">Reprocess all</button>
-    <label class="button secondary" [class.disabled]="busy()">
-      Import files
-      <input type="file" multiple accept=".pdf,.xml,.html,.htm,.png,.jpg,.jpeg,.tif,.tiff" (change)="import($event)" hidden />
-    </label>
-  </div>
-</header>
-
-@if (busy(); as label) {
-  <p class="notice">{{ label }}…</p>
-}
-@if (message(); as m) {
-  <p class="notice" [class.error]="m.error">{{ m.text }}</p>
-}
-
-<nav class="filters">
-  <button class="chip" [class.active]="filter() === null" (click)="filter.set(null)">All ({{ invoiceGroups().length }})</button>
-  @for (s of statuses; track s) {
-    @if (counts().get(s); as n) {
-      <button class="chip" [class.active]="filter() === s" [attr.data-status]="s" (click)="filter.set(s)">{{ s }} ({{ n }})</button>
-    }
-  }
-</nav>
-
 <table>
   <thead>
     <tr>
@@ -41,12 +12,15 @@
     </tr>
   </thead>
   <tbody>
-    @for (g of visible(); track g.id) {
+    @for (g of groups(); track g.id) {
       <tr>
         <td>{{ g.receivedAt | date: 'dd.MM.yyyy' }}</td>
         <td>
           <div>{{ g.sender ?? g.sourceType }}</div>
           <div class="muted">{{ g.subject }}</div>
+          @if (g.folder) {
+            <div class="folder" title="Mailbox folder">{{ g.folder }}</div>
+          }
         </td>
         <td>
           <ul class="files">
@@ -57,7 +31,7 @@
                   <span class="status small" [attr.data-status]="d.status">{{ d.status }}</span>
                 }
                 @if (canLearn(g, d)) {
-                  <button class="small link" (click)="learn(d)" [disabled]="busy()">Learn template</button>
+                  <button class="small link" (click)="actions.learn(d)" [disabled]="actions.busy()">Learn template</button>
                 }
               </li>
             }
@@ -70,9 +44,9 @@
           }
           @if (g.status === 'NotInvoice') {
             <div class="muted">{{ g.mark === 'NotInvoice' ? 'marked by you' : 'rule: ' + g.ruleId }}</div>
-            <button class="small link" (click)="markInvoice(g)" [disabled]="busy()">Is an invoice</button>
+            <button class="small link" (click)="actions.markInvoice(g)" [disabled]="actions.busy()">Is an invoice</button>
           } @else if (canMarkNotInvoice(g)) {
-            <div><button class="small link" (click)="marking.set(g)" [disabled]="busy()">Not an invoice</button></div>
+            <div><button class="small link" (click)="marking.set(g)" [disabled]="actions.busy()">Not an invoice</button></div>
           }
         </td>
         <td>{{ g.invoice?.vendorName }}</td>
@@ -86,21 +60,25 @@
       </tr>
     } @empty {
       <tr>
-        <td colspan="8" class="empty">No documents yet. Fetch mail or import files.</td>
+        <td colspan="8" class="empty">{{ emptyText() }}</td>
       </tr>
     }
   </tbody>
-  @if (visible().length) {
+  @if (groups().length && totals().length) {
     <tfoot>
       <tr>
-        <td colspan="7">Total of the listed invoices</td>
-        <td class="num">{{ total() | currency: 'EUR' }}</td>
+        <td colspan="7">{{ totalLabel() }}</td>
+        <td class="num">
+          @for (t of totals(); track t.currency) {
+            <div>{{ t.gross | currency: t.currency }}</div>
+          }
+        </td>
       </tr>
     </tfoot>
   }
 </table>
 
-<app-not-invoice-dialog [group]="marking()" (closed)="marking.set(null)" (confirmed)="markNotInvoice($event)" />
+<app-not-invoice-dialog [group]="marking()" (closed)="marking.set(null)" (confirmed)="actions.markNotInvoice($event)" />
 
 <app-document-viewer
   [documents]="viewing()?.documents ?? []"

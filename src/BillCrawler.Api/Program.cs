@@ -14,6 +14,7 @@ builder.Services
     .AddBillCrawlerCore(builder.Configuration)
     .AddBillCrawlerInfrastructure(builder.Configuration)
     .AddEndpoints();
+builder.Services.AddSingleton<BillCrawler.Api.Features.Mail.MailFetchJob>();
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddProblemDetails();

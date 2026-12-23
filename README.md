@@ -29,6 +29,8 @@ All data (documents, templates, mailbox sign-in) lives in one folder shared by C
 `Storage:DataDirectory` (e.g. `BILLCRAWLER_Storage__DataDirectory=/srv/bill-crawler`).
 
 Office 365: see [docs/setup-office365.md](docs/setup-office365.md), then `mail login` and `mail fetch`.
+`mail fetch` picks up new mail since the last fetch; `mail fetch --since 2024-01-01` also collects older mail.
+Mails in Deleted Items and Junk are skipped; change that with `Mail:SkipFolders` (e.g. `[]` to include them).
 
 ### Web UI
 

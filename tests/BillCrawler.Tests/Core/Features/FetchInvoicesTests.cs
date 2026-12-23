@@ -9,14 +9,14 @@ namespace BillCrawler.Tests.Core.Features;
 
 public class FetchInvoicesTests
 {
+    private static readonly DateTimeOffset Now = new(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
+
     [Fact]
     public async Task Skips_invoices_the_mailbox_sent_itself()
     {
-        var received = new MailSummary("1", "<a@vendor.de>", "billing@vendor.de", "Ihre Rechnung", null, DateTimeOffset.UtcNow, false);
-        var sent = new MailSummary("2", "<b@me.de>", "me@me.de", "Rechnung Leistungen Dezember", null, DateTimeOffset.UtcNow, false, SentByMailbox: true);
-        var store = new RecordingStore();
-        var handler = new FetchInvoices.Handler(new FakeMailbox(received, sent), store, Options.Create(new MailFetchOptions()),
-            NullLogger<FetchInvoices.Handler>.Instance);
+        var received = Mail("1", "Ihre Rechnung", Now.AddHours(-2));
+        var sent = Mail("2", "Rechnung Leistungen Dezember", Now.AddHours(-1)) with { Sender = "me@me.de", SentByMailbox = true };
+        var (handler, store, _, _) = Create([received, sent]);
 
         var result = await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
 
@@ -24,11 +24,158 @@ public class FetchInvoicesTests
         Assert.Equal(["Ihre Rechnung"], store.Saved.Select(s => s.Subject));
     }
 
-    private sealed class FakeMailbox(params MailSummary[] mails) : IMailboxClient
+    [Fact]
+    public async Task First_fetch_looks_back_the_default_days_and_remembers_how_far_it_scanned()
     {
+        var last = Now.AddHours(-1);
+        var (handler, _, state, mailbox) = Create([Mail("1", "Rechnung", Now.AddDays(-3)), Mail("2", "Newsletter", last)]);
+
+        var result = await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
+
+        Assert.Equal(Now.AddDays(-90), mailbox.LastSince);
+        Assert.Equal(last, result.ScannedThrough);
+        Assert.Equal(last, state.State?.ScannedThrough);
+        Assert.False(result.More);
+    }
+
+    [Fact]
+    public async Task Fetching_new_mail_continues_where_the_last_fetch_stopped()
+    {
+        var mark = Now.AddDays(-2);
+        var (handler, store, state, mailbox) = Create([Mail("old", "Rechnung alt", Now.AddDays(-5)), Mail("new", "Rechnung neu", Now.AddDays(-1))]);
+        state.State = new MailFetchState(mark, mark);
+
+        await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
+
+        Assert.Equal(mark, mailbox.LastSince);
+        Assert.Equal(["Rechnung neu"], store.Saved.Select(s => s.Subject));
+    }
+
+    [Fact]
+    public async Task A_run_that_hits_the_limit_says_so_and_the_next_one_continues()
+    {
+        var mails = Enumerable.Range(1, 5).Select(i => Mail($"{i}", $"Rechnung {i}", Now.AddDays(-10 + i))).ToArray();
+        var (handler, store, state, _) = Create(mails);
+
+        var first = await handler.HandleAsync(new FetchInvoices.Command(MaxMessages: 3), CancellationToken.None);
+        Assert.True(first.More);
+        Assert.Equal(mails[2].ReceivedAt, first.ScannedThrough);
+        Assert.Equal(mails[2].ReceivedAt, state.State?.ScannedThrough);
+
+        var second = await handler.HandleAsync(new FetchInvoices.Command(MaxMessages: 3), CancellationToken.None);
+        Assert.False(second.More);
+        Assert.Equal(1, second.AlreadyStored); // the mail at the mark is looked at again, but not stored twice
+        Assert.Equal(5, store.Saved.Count);
+    }
+
+    [Fact]
+    public async Task Fetching_from_an_older_date_collects_old_mail_without_moving_the_mark_back()
+    {
+        var mark = Now.AddDays(-1);
+        var (handler, store, state, mailbox) = Create([Mail("old", "Rechnung 2024", new DateTimeOffset(2024, 3, 1, 0, 0, 0, TimeSpan.Zero))]);
+        state.State = new MailFetchState(mark, mark);
+
+        var since = new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        await handler.HandleAsync(new FetchInvoices.Command(since), CancellationToken.None);
+
+        Assert.Equal(since, mailbox.LastSince);
+        Assert.Equal(["Rechnung 2024"], store.Saved.Select(s => s.Subject));
+        Assert.Equal(mark, state.State?.ScannedThrough);
+    }
+
+    [Fact]
+    public async Task Fetching_from_a_date_after_the_mark_leaves_the_gap_to_the_next_new_mail_fetch()
+    {
+        var mark = Now.AddDays(-30);
+        var (handler, _, state, _) = Create([Mail("1", "Rechnung", Now.AddDays(-1))]);
+        state.State = new MailFetchState(mark, mark);
+
+        await handler.HandleAsync(new FetchInvoices.Command(Now.AddDays(-2)), CancellationToken.None);
+
+        Assert.Equal(mark, state.State?.ScannedThrough);
+    }
+
+    [Fact]
+    public async Task A_dry_run_does_not_move_the_mark()
+    {
+        var (handler, store, state, _) = Create([Mail("1", "Rechnung", Now.AddDays(-1))]);
+
+        var result = await handler.HandleAsync(new FetchInvoices.Command(DryRun: true), CancellationToken.None);
+
+        Assert.Equal(1, result.Candidates);
+        Assert.Empty(store.Saved);
+        Assert.Null(state.State);
+    }
+
+    [Fact]
+    public async Task Skips_mails_in_deleted_items_and_junk_and_records_the_folder_of_the_others()
+    {
+        var (handler, store, _, _) = Create([
+            Mail("1", "Rechnung Inbox", Now.AddHours(-3)) with { Folder = "Posteingang", WellKnownFolder = "inbox" },
+            Mail("2", "Receipt scam", Now.AddHours(-2)) with { Folder = "Gelöschte Elemente", WellKnownFolder = "deleteditems" },
+            Mail("3", "Rechnung Spam", Now.AddHours(-1)) with { Folder = "Junk-E-Mail", WellKnownFolder = "junkemail" },
+        ]);
+
+        var result = await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
+
+        Assert.Equal(2, result.SkippedInFolders);
+        var saved = Assert.Single(store.Saved);
+        Assert.Equal("Posteingang", saved.Folder);
+    }
+
+    [Fact]
+    public async Task Notes_the_folder_of_a_mail_that_is_already_stored()
+    {
+        var mail = Mail("1", "Rechnung", Now.AddHours(-1));
+        var (handler, store, _, _) = Create([mail with { Folder = "Bestellungen", WellKnownFolder = null }]);
+        store.Saved.Add(new SourceInfo("mail", mail.InternetMessageId!, mail.Sender, mail.Subject, mail.ReceivedAt));
+
+        var result = await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
+
+        Assert.Equal(1, result.AlreadyStored);
+        Assert.Equal("Bestellungen", Assert.Single(store.Saved).Folder);
+    }
+
+    private static MailSummary Mail(string id, string subject, DateTimeOffset receivedAt) =>
+        new(id, $"<{id}@vendor.de>", "billing@vendor.de", subject, null, receivedAt, false);
+
+    private static (FetchInvoices.Handler, RecordingStore, MemoryState, FakeMailbox) Create(MailSummary[] mails)
+    {
+        var store = new RecordingStore();
+        var state = new MemoryState();
+        var mailbox = new FakeMailbox(mails);
+        var handler = new FetchInvoices.Handler(mailbox, store, state, Options.Create(new MailFetchOptions()), new FixedTime(Now),
+            NullLogger<FetchInvoices.Handler>.Instance);
+        return (handler, store, state, mailbox);
+    }
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class MemoryState : IMailFetchStateStore
+    {
+        public MailFetchState? State { get; set; }
+
+        public Task<MailFetchState?> GetAsync(CancellationToken ct = default) => Task.FromResult(State);
+
+        public Task SaveAsync(MailFetchState state, CancellationToken ct = default)
+        {
+            State = state;
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Behaves like Graph: only mails on or after <c>since</c>, oldest first.</summary>
+    private sealed class FakeMailbox(MailSummary[] mails) : IMailboxClient
+    {
+        public DateTimeOffset? LastSince { get; private set; }
+
         public async IAsyncEnumerable<MailSummary> ListMessagesAsync(DateTimeOffset since, [EnumeratorCancellation] CancellationToken ct = default)
         {
-            foreach (var mail in mails)
+            LastSince = since;
+            foreach (var mail in mails.Where(m => m.ReceivedAt >= since).OrderBy(m => m.ReceivedAt))
                 yield return mail;
             await Task.CompletedTask;
         }
@@ -46,7 +193,16 @@ public class FetchInvoicesTests
     {
         public List<SourceInfo> Saved { get; } = [];
 
-        public bool Exists(SourceInfo source) => false;
+        public bool Exists(SourceInfo source) => Saved.Any(s => s.SourceType == source.SourceType && s.SourceId == source.SourceId);
+
+        public Task<SourceInfo?> GetSourceAsync(SourceInfo source, CancellationToken ct = default) =>
+            Task.FromResult(Saved.FirstOrDefault(s => s.SourceType == source.SourceType && s.SourceId == source.SourceId));
+
+        public Task UpdateSourceAsync(SourceInfo source, CancellationToken ct = default)
+        {
+            Saved[Saved.FindIndex(s => s.SourceType == source.SourceType && s.SourceId == source.SourceId)] = source;
+            return Task.CompletedTask;
+        }
 
         public Task<IReadOnlyList<CollectedDocument>> SaveAsync(SourceInfo source, IReadOnlyList<IncomingFile> files, CancellationToken ct = default)
         {

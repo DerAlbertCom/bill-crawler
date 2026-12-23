@@ -1,5 +1,6 @@
 using System.CommandLine;
 using BillCrawler.Cli.Hosting;
+using BillCrawler.Core.Features.Mail;
 using Microsoft.Extensions.DependencyInjection;
 using Fetch = BillCrawler.Core.Features.Mail.FetchInvoices.FetchInvoices;
 using Login = BillCrawler.Core.Features.Mail.Login.Login;
@@ -33,13 +34,15 @@ public sealed class FetchInvoicesCommand : ICliCommand
 
     public Command Create(IServiceProvider services)
     {
-        var since = new Option<DateTimeOffset?>("--since") { Description = "Only mails received on or after this date (default: Mail:DefaultLookbackDays)." };
+        var since = new Option<DateTimeOffset?>("--since") { Description = "Also collect older mail: scan from this date on. Default: new mail since the last fetch (the first time Mail:DefaultLookbackDays back)." };
         var max = new Option<int>("--max") { Description = "Maximum number of mails to scan.", DefaultValueFactory = _ => 500 };
         var dryRun = new Option<bool>("--dry-run") { Description = "List candidate mails without downloading anything." };
 
         var command = new Command("fetch", "Scan the mailbox for invoice mails and store their attachments.") { since, max, dryRun };
         command.SetAction(async (parse, ct) =>
         {
+            // One fetch per mailbox at a time, also against a fetch running in the web UI.
+            using var held = services.GetRequiredService<IMailFetchLock>().TryAcquire() ?? throw new MailFetchRunningException();
             var result = await services.GetRequiredService<Fetch.Handler>()
                 .HandleAsync(new Fetch.Command(parse.GetValue(since), parse.GetValue(max), parse.GetValue(dryRun)), ct);
 
@@ -50,7 +53,13 @@ public sealed class FetchInvoicesCommand : ICliCommand
                 foreach (var file in mail.Files)
                     Console.WriteLine($"         - {file}");
             }
-            Console.WriteLine($"Scanned {result.Scanned} mails: {result.Candidates} invoice candidates, {result.Saved} saved, {result.AlreadyStored} already stored.");
+            Console.WriteLine($"Scanned {result.Scanned} mails from {result.Since:yyyy-MM-dd HH:mm}: {result.Candidates} invoice candidates, {result.Saved} saved, {result.AlreadyStored} already stored.");
+            if (result.SkippedInFolders > 0)
+                Console.WriteLine($"Skipped {result.SkippedInFolders} mails in Mail:SkipFolders (by default Deleted Items and Junk).");
+            if (result.More)
+                Console.WriteLine(parse.GetValue(since) is null
+                    ? "More mail to scan: run `mail fetch` again to continue."
+                    : $"More mail to scan: continue with `mail fetch --since {result.ScannedThrough:O}`.");
             return 0;
         });
         return command;

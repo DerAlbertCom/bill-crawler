@@ -6,6 +6,7 @@ using List = BillCrawler.Core.Features.Documents.ListDocuments.ListDocuments;
 using Invoice = BillCrawler.Core.Features.Documents.MarkInvoice.MarkInvoice;
 using NotInvoice = BillCrawler.Core.Features.Documents.MarkNotInvoice.MarkNotInvoice;
 using Process = BillCrawler.Core.Features.Documents.ProcessDocuments.ProcessDocuments;
+using Search = BillCrawler.Core.Features.Documents.SearchDocuments.SearchDocuments;
 
 namespace BillCrawler.Api.Features.Documents;
 
@@ -16,6 +17,13 @@ public sealed class ListDocumentsEndpoint : IEndpoint
         app.MapGet("/documents", (ProcessingStatus? status, List.Handler handler, CancellationToken ct) =>
                 handler.HandleAsync(new List.Query(status), ct))
             .WithName("ListDocuments")
+            .WithTags("Documents");
+
+        // One row per mail, newest first, paged on the server. "from"/"before" are instants, so the client decides the time zone.
+        app.MapGet("/documents/search", (string? q, ProcessingStatus? status, DateTimeOffset? from, DateTimeOffset? before, string? source,
+                    int? page, int? pageSize, Search.Handler handler, CancellationToken ct) =>
+                handler.HandleAsync(new Search.Query(q, status, from, before, source, page ?? 1, pageSize ?? 50), ct))
+            .WithName("SearchDocuments")
             .WithTags("Documents");
 
         app.MapGet("/documents/file/{**id}", async (string id, bool? download, IDocumentStore store, HttpContext http, CancellationToken ct) =>

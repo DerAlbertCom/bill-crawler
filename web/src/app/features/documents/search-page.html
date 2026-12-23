@@ -1,0 +1,59 @@
+<header class="toolbar">
+  <h2>Search documents</h2>
+</header>
+
+<form class="search" (submit)="search($event)">
+  <label class="text">
+    Words in sender, subject, folder, file name, vendor, invoice / customer no. or amount
+    <input type="search" [value]="text()" (input)="text.set(value($event))" placeholder="e.g. telekom 2026" autofocus />
+  </label>
+  <label>
+    Received from
+    <input type="date" [value]="filters().from" (change)="navigate({ from: value($event) })" />
+  </label>
+  <label>
+    to
+    <input type="date" [value]="filters().to" (change)="navigate({ to: value($event) })" />
+  </label>
+  <label>
+    Source
+    <select (change)="navigate({ source: value($event) })">
+      @for (s of sources; track s.value) {
+        <option [value]="s.value" [selected]="s.value === filters().source">{{ s.label }}</option>
+      }
+    </select>
+  </label>
+  <button type="submit">Search</button>
+  @if (hasFilters()) {
+    <button type="button" class="secondary" (click)="reset()">Reset</button>
+  }
+</form>
+
+@if (actions.busy(); as label) {
+  <p class="notice">{{ label }}…</p>
+}
+@if (actions.message(); as m) {
+  <p class="notice" [class.error]="m.error">{{ m.text }}</p>
+}
+
+<nav class="filters">
+  <button class="chip" [class.active]="filters().status === null" (click)="navigate({ status: null })">All ({{ allCount() }})</button>
+  @for (s of statuses; track s) {
+    @if (counts().get(s); as n) {
+      <button class="chip" [class.active]="filters().status === s" [attr.data-status]="s" (click)="navigate({ status: s })">
+        {{ s }} ({{ n }})
+      </button>
+    }
+  }
+</nav>
+
+@if (result(); as r) {
+  <app-pager [page]="r.page" [pageSize]="r.pageSize" [total]="r.total" [disabled]="!!actions.busy()" (pageChange)="navigate({ page: $event })" />
+  <app-document-table
+    [groups]="r.items"
+    [totals]="r.totals"
+    totalLabel="Total of all matching invoices"
+    [emptyText]="hasFilters() ? 'Nothing matches these filters.' : 'No documents yet.'"
+  />
+  <app-pager [page]="r.page" [pageSize]="r.pageSize" [total]="r.total" [disabled]="!!actions.busy()" (pageChange)="navigate({ page: $event })" />
+}

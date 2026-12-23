@@ -9,58 +9,137 @@ namespace BillCrawler.Core.Features.Mail.FetchInvoices;
 /// Slice: scan the mailbox for received invoice mails and store their PDF, image and e-invoice XML attachments plus
 /// the mail body. Mails the mailbox sent itself are ignored; mails already stored are skipped, so the fetch can run
 /// again and again.
+/// <para>
+/// Without a start date a fetch picks up new mail: it continues where the gap-free scan of the mailbox stopped
+/// (<see cref="MailFetchState"/>), or looks back <see cref="MailFetchOptions.DefaultLookbackDays"/> the first time.
+/// With a start date it (also) collects older mail from that date on. Mails are scanned oldest first, so a run that
+/// hits <see cref="Command.MaxMessages"/> returns <see cref="Result.More"/> and can be continued from
+/// <see cref="Result.ScannedThrough"/>.
+/// </para>
 /// </summary>
 public static class FetchInvoices
 {
+    /// <param name="Since">Scan mails received on or after this point. Null: new mail since the last fetch.</param>
     public sealed record Command(DateTimeOffset? Since = null, int MaxMessages = 500, bool DryRun = false);
 
     public sealed record FoundMail(DateTimeOffset? ReceivedAt, string? Sender, string? Subject, IReadOnlyList<string> Files, bool AlreadyStored);
 
-    public sealed record Result(int Scanned, int Candidates, int Saved, int AlreadyStored, IReadOnlyList<FoundMail> Mails);
+    /// <summary>Running figures of one run, reported after every mail.</summary>
+    public sealed record Progress(int Scanned, int Saved, int AlreadyStored, DateTimeOffset? ScannedThrough, int SkippedInFolders = 0);
 
-    public sealed class Handler(IMailboxClient mailbox, IDocumentStore store, IOptions<MailFetchOptions> options, ILogger<Handler> logger) : IHandler
+    /// <param name="Since">Where this run started.</param>
+    /// <param name="ScannedThrough">Received time of the last mail looked at; continue from here when <paramref name="More"/>.</param>
+    /// <param name="More">The run stopped at <see cref="Command.MaxMessages"/> and there is more mail to scan.</param>
+    /// <param name="SkippedInFolders">Mails left out because their folder is in <see cref="MailFetchOptions.SkipFolders"/>.</param>
+    public sealed record Result(
+        int Scanned,
+        int Candidates,
+        int Saved,
+        int AlreadyStored,
+        IReadOnlyList<FoundMail> Mails,
+        DateTimeOffset Since = default,
+        DateTimeOffset? ScannedThrough = null,
+        bool More = false,
+        int SkippedInFolders = 0);
+
+    public sealed class Handler(
+        IMailboxClient mailbox,
+        IDocumentStore store,
+        IMailFetchStateStore stateStore,
+        IOptions<MailFetchOptions> options,
+        TimeProvider time,
+        ILogger<Handler> logger) : IHandler
     {
-        public async Task<Result> HandleAsync(Command command, CancellationToken ct)
+        /// <summary>How often a long run saves its progress, so a cancelled or failed run need not start over.</summary>
+        private const int CheckpointEvery = 50;
+
+        public Task<Result> HandleAsync(Command command, CancellationToken ct) => HandleAsync(command, null, ct);
+
+        public async Task<Result> HandleAsync(Command command, IProgress<Progress>? progress, CancellationToken ct)
         {
             var keywords = options.Value.Keywords;
-            var since = command.Since ?? DateTimeOffset.UtcNow.AddDays(-options.Value.DefaultLookbackDays);
+            var state = await stateStore.GetAsync(ct);
+            var since = command.Since ?? state?.ScannedThrough ?? time.GetUtcNow().AddDays(-options.Value.DefaultLookbackDays);
+            // A run moves the "scanned through" mark only when it starts inside the range that is already scanned
+            // without a gap: a fetch from a date after the mark would otherwise hide the mails in between.
+            var tracksState = !command.DryRun && (state is null || since <= state.ScannedThrough);
+
             var scanned = 0;
             var saved = 0;
             var alreadyStored = 0;
+            var skippedInFolders = 0;
+            var skipFolders = options.Value.SkipFolders.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var more = false;
+            DateTimeOffset? scannedThrough = null;
             var found = new List<FoundMail>();
 
             await foreach (var mail in mailbox.ListMessagesAsync(since, ct))
             {
-                if (++scanned > command.MaxMessages)
+                if (scanned >= command.MaxMessages)
                 {
-                    scanned--;
+                    more = true;
                     break;
                 }
+                scanned++;
 
+                await HandleMailAsync(mail);
+                scannedThrough = mail.ReceivedAt ?? scannedThrough;
+                progress?.Report(new Progress(scanned, saved, alreadyStored, scannedThrough, skippedInFolders));
+
+                if (tracksState && scanned % CheckpointEvery == 0)
+                    await SaveStateAsync();
+            }
+
+            if (tracksState)
+                await SaveStateAsync();
+
+            return new Result(scanned, found.Count, saved, alreadyStored, found, since, scannedThrough, more, skippedInFolders);
+
+            async Task SaveStateAsync()
+            {
+                var through = scannedThrough ?? since;
+                if (state is not null && state.ScannedThrough >= through)
+                    return;
+                state = new MailFetchState(through, time.GetUtcNow());
+                await stateStore.SaveAsync(state, ct);
+            }
+
+            async Task HandleMailAsync(MailSummary mail)
+            {
                 // Invoices the mailbox owner sent are their own (outgoing) invoices, not bills to collect.
                 if (mail.SentByMailbox)
-                    continue;
+                    return;
 
-                var source = new SourceInfo("mail", mail.InternetMessageId ?? mail.Id, mail.Sender, mail.Subject, mail.ReceivedAt);
+                var source = new SourceInfo("mail", mail.InternetMessageId ?? mail.Id, mail.Sender, mail.Subject, mail.ReceivedAt, mail.Folder);
 
-                // Only invoice candidates are ever stored, so a stored mail needs no further look.
+                // Only invoice candidates are ever stored, so a stored mail needs no further look, apart from
+                // noting the folder it is in now (mails stored before folders were recorded get theirs here).
                 if (store.Exists(source))
                 {
                     alreadyStored++;
                     found.Add(new FoundMail(mail.ReceivedAt, mail.Sender, mail.Subject, [], true));
-                    continue;
+                    if (!command.DryRun && mail.Folder is not null && await store.GetSourceAsync(source, ct) is { } stored && stored.Folder != mail.Folder)
+                        await store.UpdateSourceAsync(stored with { Folder = mail.Folder }, ct);
+                    return;
+                }
+
+                // Deleted Items and Junk by default: what the user threw away, and spam dressed up as receipts.
+                if (mail.WellKnownFolder is { } wellKnown && skipFolders.Contains(wellKnown))
+                {
+                    skippedInFolders++;
+                    return;
                 }
 
                 var attachments = mail.HasAttachments
                     ? (await mailbox.ListAttachmentsAsync(mail.Id, ct)).Where(InvoiceMailRules.IsInvoiceAttachment).ToList()
                     : [];
                 if (!InvoiceMailRules.IsCandidate(keywords, mail, attachments))
-                    continue;
+                    return;
 
                 if (command.DryRun)
                 {
                     found.Add(new FoundMail(mail.ReceivedAt, mail.Sender, mail.Subject, attachments.Select(a => a.Name).ToList(), false));
-                    continue;
+                    return;
                 }
 
                 var files = new List<IncomingFile>();
@@ -76,9 +155,13 @@ public static class FetchInvoices
                 found.Add(new FoundMail(mail.ReceivedAt, mail.Sender, mail.Subject, files.Select(f => f.FileName).ToList(), false));
                 logger.LogInformation("Stored {Count} file(s) from '{Subject}' ({Sender})", files.Count, mail.Subject, mail.Sender);
             }
-
-            return new Result(scanned, found.Count, saved, alreadyStored, found);
         }
+    }
+
+    /// <summary>Gets how far new mail has been fetched, for showing it to the user.</summary>
+    public sealed class StateHandler(IMailFetchStateStore stateStore) : IHandler
+    {
+        public Task<MailFetchState?> HandleAsync(CancellationToken ct) => stateStore.GetAsync(ct);
     }
 
     /// <summary>Which mails and attachments count as invoices.</summary>
