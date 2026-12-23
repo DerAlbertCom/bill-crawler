@@ -54,7 +54,7 @@ Rules:
  sources                     store                  processing (no AI)                        learning (AI, on demand)
  ───────                     ─────                  ──────────────────                        ────────────────────────
  Office 365 mailbox ──┐                          ┌─ e-invoice XML? ── EInvoiceXmlReader ─► Parsed
- web portals (todo) ──┼─► data/documents/… ─► text extraction ─┤
+ web portals ────────┼─► data/documents/… ─► text extraction ─┤
  manual import ───────┘                          └─ text ── matching template? ─► TemplateEngine ─► Parsed / ParseFailed
                                                                      │ no
                                                                      └─► NeedsTemplate ──► LearnTemplate ──► data/templates/*.json
@@ -94,10 +94,31 @@ Rules:
    Only one fetch per mailbox runs at a time, across CLI and API: both take `{data}/state/mail-fetch.{mailbox}.lock`
    (an OS file lock, dropped when the process ends); a second start gets 409.
 
+6. **Web portals.** Some vendors only announce an invoice by mail and keep the PDF in their customer area
+   (congstar: "Deine congstar Rechnung" with an app link). A portal crawler (`IPortalCrawler`, Playwright) logs in
+   and downloads the PDFs. Decisions:
+   - **Prefer the portal's own JSON API over clicking through pages.** Log in with the browser, then call the
+     requests the website makes (congstar: `/customer-bills-api/v2/bills`, `/v2/pdf/{id}`) in the same browser
+     context. `portals record <name>` records the traffic of a manual session to a HAR file to find them.
+   - **Second factor on demand.** A login that asks for a one-time code (SMS) asks `ISecondFactorPrompt`: the CLI on
+     the console, the API through the web UI (the run waits in `WaitingForCode`, up to 5 minutes). The browser
+     session is kept per portal (`{data}/auth/portal-{name}.json`), so a code is needed only when it has run out.
+   - **One entry per invoice.** A downloaded PDF is added to the stored mail that announced it (sender in the
+     vendor's domain incl. subdomains, received 1 day before to 7 days after the invoice date, closest wins;
+     `NotificationMailMatcher`). Each added file keeps its `origin` (`portal:{name}:{invoice-id}`) in `meta.json`,
+     so a rerun adds nothing. Without such a mail the PDF is stored as its own `portal@{domain}` item.
+   - **Manual runs only, for now.** Portal runs are started on demand (Portals page or `portals run`), separate from
+     the mail fetch. The documents page only shows a hint when a vendor's mail has no invoice file yet. Running the
+     portals after a mail fetch or on a schedule may come later (see open points); `PortalJobs` can be started from
+     there.
+
 ## Web UI
 
 - **Last 30 days** (`/documents`): the mails received in the last 30 days, with fetch, process and import actions.
 - **Search** (`/documents/search`): all documents; words, status, received date range and source, kept in the URL.
+- **Portals** (`/portals`): per portal the login state, the mails without invoice file, "Log in" and "Fetch invoices"
+  (background runs in the API, `PortalJobs`, `/api/portals/{name}/job`), and the one-time code box when a login asks
+  for one.
 
 Both pages call `GET /api/documents/search`, which groups files per mail, filters, and returns one page plus the
 status counts and gross totals of all matches. The file store reads only the month folders inside a date range;
@@ -118,6 +139,8 @@ AI-written regexes run with a 1 s timeout. Invoice XML is parsed with DTDs prohi
   templates/{template-id}.json
   rules/not-invoice.json       not-an-invoice rules
   auth/graph-auth-record.json  Office 365 account record (tokens are in the MSAL cache)
+  auth/portal-{name}.json      a portal's browser session (cookies), kept between runs
+  portals/recordings/*.har     `portals record` traffic: holds session cookies, keep local, delete when done
   state/mail-fetch.{mailbox}.json   how far the mailbox has been scanned ("scannedThrough")
   state/mail-fetch.{mailbox}.lock   held while a fetch of that mailbox runs
 ```
@@ -125,7 +148,8 @@ AI-written regexes run with a 1 s timeout. Invoice XML is parsed with DTDs prohi
 ## Open points
 
 - OCR for scans (images and image-only PDFs, status `NeedsOcr`), e.g. Tesseract in Infrastructure.
-- First portal crawlers (`IPortalCrawler` implementations).
+- More portal crawlers (`IPortalCrawler` implementations; congstar is the first).
+- Running the portals automatically after a mail fetch or on a time-based schedule (deferred: manual for now).
 - Links in mail bodies ("download your invoice") → follow them with Playwright.
 - Rendering mails and web pages to archive PDFs.
 - A database (e.g. SQLite) as an index instead of reading all JSON files per search, once there are tens of

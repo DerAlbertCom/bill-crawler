@@ -27,6 +27,19 @@ public static class NotificationMailMatcher
             .FirstOrDefault();
     }
 
+    /// <summary>
+    /// Mails from the vendor that hold no invoice file (PDF, image, e-invoice XML): notifications whose invoice is still
+    /// on the portal. Oldest first.
+    /// </summary>
+    public static IReadOnlyList<SourceInfo> MailsWithoutInvoiceFile(IEnumerable<CollectedDocument> documents, string vendorDomain) =>
+        documents
+            .Where(d => d.Source.SourceType == "mail" && IsFromDomain(d.Source.Sender, vendorDomain))
+            .GroupBy(d => SourceInfo.GroupIdOf(d.Source))
+            .Where(g => !g.Any(d => d.Kind is DocumentKind.Pdf or DocumentKind.Image or DocumentKind.EInvoiceXml))
+            .Select(g => g.First().Source)
+            .OrderBy(s => s.ReceivedAt)
+            .ToList();
+
     public static bool IsFromDomain(string? sender, string domain)
     {
         if (sender is null || sender.LastIndexOf('@') is var at && at < 0)

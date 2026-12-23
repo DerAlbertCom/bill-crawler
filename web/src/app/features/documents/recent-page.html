@@ -21,6 +21,8 @@
   </div>
 </header>
 
+<app-portal-hint />
+
 <form class="actions fetch-older" (submit)="$event.preventDefault(); fetchOlder()">
   <label for="fetch-from" class="muted">Also collect older mail, received since</label>
   <input id="fetch-from" type="date" [value]="fetchFrom()" (input)="fetchFrom.set(value($event))" [disabled]="fetch.running()" />
