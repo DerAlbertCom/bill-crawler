@@ -33,7 +33,8 @@ dotnet run --project src/BillCrawler.Cli -- mail fetch --dry-run
 dotnet run --project src/BillCrawler.Cli -- mail fetch
 ```
 
-The account record goes to `data/auth/graph-auth-record.json`. The tokens go to the MSAL token cache: on Linux
+The account record goes to `auth/graph-auth-record.json` in the data folder (`~/.local/share/bill-crawler` on
+Linux), which CLI and API share, so one `mail login` serves both. The tokens go to the MSAL token cache: on Linux
 it uses the keyring via libsecret when available, otherwise a plain file in the user profile.
 
 ## 2b. App-only (unattended server)

@@ -68,7 +68,8 @@ AI-written regexes run with a 1 s timeout. Invoice XML is parsed with DTDs prohi
 ## Data layout
 
 ```
-data/
+{data}/                       ~/.local/share/bill-crawler (Linux), %LOCALAPPDATA%\bill-crawler (Windows),
+                              shared by CLI and API; override with Storage:DataDirectory
   documents/{yyyy}/{MM}/{yyyyMMdd}_{sender-domain}_{hash}/
     meta.json                  source (mail, portal, import) and file list
     Rechnung_2026_11.pdf

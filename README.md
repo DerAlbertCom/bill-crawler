@@ -16,13 +16,17 @@ See [docs/architecture.md](docs/architecture.md) for the vertical-slice layout.
 dotnet build
 dotnet test
 
-# CLI (run from the repository root; data goes to ./data)
+# CLI
 dotnet run --project src/BillCrawler.Cli -- --help
 dotnet run --project src/BillCrawler.Cli -- documents import invoice.pdf --sender billing@vendor.de
 dotnet run --project src/BillCrawler.Cli -- documents process
 dotnet run --project src/BillCrawler.Cli -- documents list
 dotnet run --project src/BillCrawler.Cli -- templates learn "<document-id>"     # calls the AI
 ```
+
+All data (documents, templates, mailbox sign-in) lives in one folder shared by CLI and API:
+`~/.local/share/bill-crawler` on Linux, `%LOCALAPPDATA%\bill-crawler` on Windows. Override it with
+`Storage:DataDirectory` (e.g. `BILLCRAWLER_Storage__DataDirectory=/srv/bill-crawler`).
 
 Office 365: see [docs/setup-office365.md](docs/setup-office365.md), then `mail login` and `mail fetch`.
 

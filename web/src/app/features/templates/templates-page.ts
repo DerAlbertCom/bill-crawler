@@ -10,8 +10,8 @@ import { ParsingTemplate, errorMessage } from '../../shared/models';
   template: `
     <h2>Parsing templates</h2>
     <p class="muted">
-      Deterministic rules, written once by the AI and applied without it. Stored as JSON in
-      <code>data/templates</code>, so they can be reviewed and edited by hand.
+      Deterministic rules, written once by the AI and applied without it. Stored as JSON in the
+      <code>templates</code> folder of the data directory, so they can be reviewed and edited by hand.
     </p>
     @if (error(); as e) {
       <p class="notice error">{{ e }}</p>
