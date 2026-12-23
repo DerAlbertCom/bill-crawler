@@ -1,6 +1,6 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { DocumentItem, FetchResult, LearnResult, ProcessingStatus } from '../../shared/models';
+import { DocumentItem, FetchResult, LearnResult, MarkNotInvoiceResult, NotInvoiceRule, ProcessingStatus, RuleConditions } from '../../shared/models';
 
 @Injectable({ providedIn: 'root' })
 export class DocumentsApi {
@@ -31,5 +31,23 @@ export class DocumentsApi {
 
   learnTemplate(documentId: string, hint?: string) {
     return this.http.post<LearnResult>('/api/templates/learn', { documentId, hint: hint || null });
+  }
+
+  /** Marks the whole mail of this document; with a rule, future mails like it too. */
+  markNotInvoice(documentId: string, rule: RuleConditions | null) {
+    return this.http.post<MarkNotInvoiceResult>('/api/documents/not-invoice', { documentId, rule });
+  }
+
+  /** Takes back "not an invoice" (or overrules a rule) for the whole mail; process afterwards. */
+  markInvoice(documentId: string) {
+    return this.http.post<{ reset: number }>('/api/documents/invoice', { documentId });
+  }
+
+  rules() {
+    return this.http.get<NotInvoiceRule[]>('/api/rules');
+  }
+
+  deleteRule(id: string) {
+    return this.http.delete<{ reset: number }>(`/api/rules/${encodeURIComponent(id)}`);
   }
 }

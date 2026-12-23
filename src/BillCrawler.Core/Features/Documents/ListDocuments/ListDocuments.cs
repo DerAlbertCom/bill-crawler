@@ -19,7 +19,9 @@ public static class ListDocuments
         DateTimeOffset? ReceivedAt,
         ProcessingStatus Status,
         string? TemplateId,
-        InvoiceData? Invoice);
+        InvoiceData? Invoice,
+        string? RuleId,
+        UserMark? Mark);
 
     public sealed class Handler(IDocumentStore store) : IHandler
     {
@@ -33,7 +35,7 @@ public static class ListDocuments
                 if (query.Status is { } wanted && wanted != status)
                     continue;
                 items.Add(new Item(doc.Id, GroupIdOf(doc.Source), doc.FileName, doc.Kind, doc.Source.SourceType, doc.Source.Sender, doc.Source.Subject,
-                    doc.Source.ReceivedAt, status, result?.TemplateId, result?.Invoice));
+                    doc.Source.ReceivedAt, status, result?.TemplateId, result?.Invoice, result?.RuleId, result?.Mark));
             }
             return items.OrderByDescending(i => i.ReceivedAt).ToList();
         }

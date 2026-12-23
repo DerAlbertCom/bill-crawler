@@ -40,7 +40,7 @@ try
 {
     return await root.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
 }
-catch (Exception ex) when (ex is MailNotSignedInException or AiException or KeyNotFoundException or InvalidOperationException)
+catch (Exception ex) when (ex is MailNotSignedInException or AiException or KeyNotFoundException or InvalidOperationException or ArgumentException)
 {
     Console.Error.WriteLine($"Error: {ex.Message}");
     return 1;

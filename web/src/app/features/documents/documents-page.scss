@@ -46,6 +46,7 @@
 [data-status='ParseFailed'].status { background: #fee2e2; color: #991b1b; }
 [data-status='NeedsOcr'].status { background: #e0e7ff; color: #3730a3; }
 [data-status='Covered'].status { color: var(--muted); }
+[data-status='NotInvoice'].status { background: #f1f5f9; color: var(--muted); }
 
 .status.small {
   font-size: 0.7rem;

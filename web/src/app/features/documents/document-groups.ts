@@ -1,4 +1,4 @@
-import { DocumentItem, DocumentKind, InvoiceData, ProcessingStatus } from '../../shared/models';
+import { DocumentItem, DocumentKind, InvoiceData, ProcessingStatus, UserMark } from '../../shared/models';
 
 /** All files of one source item (a mail and its attachments), counted as one invoice. */
 export interface DocumentGroup {
@@ -11,10 +11,18 @@ export interface DocumentGroup {
   sourceType: string;
   receivedAt: string | null;
   invoice: InvoiceData | null;
+  /** The rule that marked the mail as not an invoice, if a rule did. */
+  ruleId: string | null;
+  mark: UserMark | null;
 }
 
-/** The group's status is the best status of its files: one parsed file makes the whole mail parsed. */
-const statusRank: Record<ProcessingStatus, number> = { Parsed: 0, Covered: 1, NeedsTemplate: 2, ParseFailed: 3, NeedsOcr: 4, New: 5 };
+/**
+ * The group's status is the best status of its files: one parsed file makes the whole mail parsed,
+ * and a mail whose files a rule marked is not an invoice even while its body is still unread.
+ */
+const statusRank: Record<ProcessingStatus, number> = {
+  Parsed: 0, Covered: 1, NotInvoice: 2, NeedsTemplate: 3, ParseFailed: 4, NeedsOcr: 5, New: 6,
+};
 
 /** What a person wants to see first: the invoice document, not the XML or the mail around it. */
 const viewRank: Record<DocumentKind, number> = { Pdf: 0, Image: 1, Html: 2, EInvoiceXml: 3, MailBody: 4, Unknown: 5 };
@@ -49,6 +57,8 @@ export function groupDocuments(items: DocumentItem[]): DocumentGroup[] {
       sourceType: first.sourceType,
       receivedAt: first.receivedAt,
       invoice: parsed[0]?.invoice ?? null,
+      ruleId: docs.find((d) => d.ruleId)?.ruleId ?? null,
+      mark: docs.find((d) => d.mark)?.mark ?? null,
     };
   });
 }

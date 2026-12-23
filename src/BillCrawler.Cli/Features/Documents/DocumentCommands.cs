@@ -3,7 +3,9 @@ using BillCrawler.Cli.Hosting;
 using BillCrawler.Core.Shared.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Import = BillCrawler.Core.Features.Documents.ImportDocument.ImportDocument;
+using Invoice = BillCrawler.Core.Features.Documents.MarkInvoice.MarkInvoice;
 using List = BillCrawler.Core.Features.Documents.ListDocuments.ListDocuments;
+using NotInvoice = BillCrawler.Core.Features.Documents.MarkNotInvoice.MarkNotInvoice;
 using Process = BillCrawler.Core.Features.Documents.ProcessDocuments.ProcessDocuments;
 
 namespace BillCrawler.Cli.Features.Documents;
@@ -70,6 +72,60 @@ public sealed class ProcessDocumentsCommand : ICliCommand
                     Console.WriteLine($"              ! {m}");
             }
             Console.WriteLine($"{items.Count} document(s) processed.");
+            return 0;
+        });
+        return command;
+    }
+}
+
+public sealed class MarkNotInvoiceCommand : ICliCommand
+{
+    public IReadOnlyList<string> Group => ["documents"];
+
+    public Command Create(IServiceProvider services)
+    {
+        var id = new Argument<string>("document-id") { Description = "Any file of the mail, as shown by `documents list`." };
+        var sender = new Option<bool>("--rule-sender") { Description = "Also mark future mails from this sender address." };
+        var domain = new Option<string?>("--rule-domain") { Description = "Also mark future mails from this domain (subdomains included)." };
+        var subject = new Option<string?>("--rule-subject") { Description = "Only future mails whose subject contains this text." };
+        var command = new Command("not-invoice", "Mark a mail (all its files) as not an invoice, optionally with a rule for future mails.")
+            { id, sender, domain, subject };
+        command.SetAction(async (parse, ct) =>
+        {
+            NotInvoice.RuleConditions? rule = null;
+            if (parse.GetValue(sender) || parse.GetValue(domain) is not null || parse.GetValue(subject) is not null)
+            {
+                string? address = null;
+                if (parse.GetValue(sender))
+                {
+                    var doc = await services.GetRequiredService<IDocumentStore>().GetAsync(parse.GetValue(id)!, ct);
+                    address = doc?.Source.Sender;
+                }
+                rule = new NotInvoice.RuleConditions(address, parse.GetValue(domain), parse.GetValue(subject));
+            }
+
+            var result = await services.GetRequiredService<NotInvoice.Handler>().HandleAsync(new NotInvoice.Command(parse.GetValue(id)!, rule), ct);
+            Console.WriteLine($"{result.Marked} file(s) marked as not an invoice.");
+            if (result.Rule is not null)
+                Console.WriteLine($"Saved rule '{result.Rule.Id}'; it also marked {result.AlsoMatched} file(s) of other mails.");
+            return 0;
+        });
+        return command;
+    }
+}
+
+public sealed class MarkInvoiceCommand : ICliCommand
+{
+    public IReadOnlyList<string> Group => ["documents"];
+
+    public Command Create(IServiceProvider services)
+    {
+        var id = new Argument<string>("document-id") { Description = "Any file of the mail, as shown by `documents list`." };
+        var command = new Command("is-invoice", "Take back \"not an invoice\" for a mail; rules no longer apply to it. Run `documents process` afterwards.") { id };
+        command.SetAction(async (parse, ct) =>
+        {
+            var result = await services.GetRequiredService<Invoice.Handler>().HandleAsync(new Invoice.Command(parse.GetValue(id)!), ct);
+            Console.WriteLine($"{result.Reset} file(s) reset to New.");
             return 0;
         });
         return command;

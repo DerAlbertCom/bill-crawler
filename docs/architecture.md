@@ -11,6 +11,9 @@ src/
         FetchInvoices/         FetchInvoices.Command / Result / Handler / InvoiceMailRules
       Documents/
         ListDocuments/  ImportDocument/  ProcessDocuments/
+        MarkNotInvoice/  MarkInvoice/  user decisions, MarkNotInvoice can save a rule
+      Rules/
+        ListRules/  DeleteRule/
       Templates/
         LearnTemplate/         handler + prompt/schema + verification loop
         ListTemplates/
@@ -20,6 +23,7 @@ src/
       EInvoices/               EInvoiceXmlReader (CII + UBL via System.Xml.Linq)
       Text/                    ITextExtractor, TextNormalizer
       Ai/                      IAiClient (provider-neutral)
+      Classification/          NotInvoiceRule, INotInvoiceRuleStore
   BillCrawler.Infrastructure/  adapters to external systems and libraries
     Mail/                      GraphMailboxClient (Office 365 via Microsoft Graph)
     Ai/                        AnthropicAiClient (Claude), OpenAiCompatibleAiClient (OpenAI, OpenRouter, OpenCode)
@@ -63,6 +67,13 @@ Rules:
    text. Only a template that reproduces the AI's values is saved; otherwise the differences go back to the AI
    (up to 3 attempts). After that, every invoice of that layout is parsed without AI.
 
+4. **Not an invoice.** Keyword matching also picks up newsletters, shipping receipts and reminders. The user marks
+   such a mail as `NotInvoice` (all its files). Optionally that also saves a rule (sender address, sender domain incl.
+   subdomains, and/or subject text; all set conditions must match), which is applied right away to stored mails
+   that have no invoice yet and from then on during processing. A rule is checked after e-invoice detection, so
+   ZUGFeRD / XRechnung always counts as an invoice. The user's own decision (`mark` in the result: `NotInvoice` or
+   `Invoice`) is kept across reprocessing and wins over rules. Deleting a rule resets the files it marked to `New`.
+
 AI-written regexes run with a 1 s timeout. Invoice XML is parsed with DTDs prohibited.
 
 ## Data layout
@@ -76,6 +87,7 @@ AI-written regexes run with a 1 s timeout. Invoice XML is parsed with DTDs prohi
     Rechnung_2026_11.pdf.result.json   processing status + parsed invoice
     message.mail.html          the mail body
   templates/{template-id}.json
+  rules/not-invoice.json       not-an-invoice rules
   auth/graph-auth-record.json  Office 365 account record (tokens are in the MSAL cache)
 ```
 

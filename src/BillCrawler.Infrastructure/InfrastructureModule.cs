@@ -1,4 +1,5 @@
 using BillCrawler.Core.Features.Mail;
+using BillCrawler.Core.Shared.Classification;
 using BillCrawler.Core.Shared.Storage;
 using BillCrawler.Core.Shared.Templates;
 using BillCrawler.Core.Shared.Text;
@@ -19,6 +20,7 @@ public static class InfrastructureModule
     {
         services.AddSingleton<IDocumentStore, FileSystemDocumentStore>();
         services.AddSingleton<ITemplateStore, FileSystemTemplateStore>();
+        services.AddSingleton<INotInvoiceRuleStore, FileSystemNotInvoiceRuleStore>();
         services.AddSingleton<ITextExtractor, PdfHtmlTextExtractor>();
 
         services.Configure<GraphMailOptions>(configuration.GetSection(GraphMailOptions.SectionName));

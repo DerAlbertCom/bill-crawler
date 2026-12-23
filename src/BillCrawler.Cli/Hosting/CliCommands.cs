@@ -48,7 +48,8 @@ public static class CliCommands
     private static string GroupDescription(string name) => name switch
     {
         "mail" => "Office 365 mailbox: sign in and fetch invoice mails.",
-        "documents" => "Stored documents: list, import, process.",
+        "documents" => "Stored documents: list, import, process, mark as (not) an invoice.",
+        "rules" => "Not-an-invoice rules: list, delete.",
         "templates" => "Parsing templates: learn with AI, list.",
         "portals" => "Web portals crawled with Playwright.",
         _ => $"{name} commands",

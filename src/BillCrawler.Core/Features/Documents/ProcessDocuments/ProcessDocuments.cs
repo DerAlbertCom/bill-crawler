@@ -1,3 +1,4 @@
+using BillCrawler.Core.Shared.Classification;
 using BillCrawler.Core.Shared.EInvoices;
 using BillCrawler.Core.Shared.Storage;
 using BillCrawler.Core.Shared.Templates;
@@ -9,7 +10,8 @@ namespace BillCrawler.Core.Features.Documents.ProcessDocuments;
 /// <summary>
 /// Slice: parse stored documents without any AI. Structured e-invoice data (ZUGFeRD / Factur-X / XRechnung)
 /// is read first; otherwise the deterministic templates are applied. Documents without a matching template
-/// end up as <see cref="ProcessingStatus.NeedsTemplate"/>.
+/// end up as <see cref="ProcessingStatus.NeedsTemplate"/>, unless a not-an-invoice rule matches their sender or subject
+/// (then <see cref="ProcessingStatus.NotInvoice"/>). Items the user marked keep the user's decision.
 /// </summary>
 public static class ProcessDocuments
 {
@@ -19,7 +21,7 @@ public static class ProcessDocuments
 
     public sealed record Item(string Id, ProcessingStatus Status, string? TemplateId, InvoiceData? Invoice, IReadOnlyList<string> Messages);
 
-    public sealed class Handler(IDocumentStore store, ITemplateStore templates, ITextExtractor extractor, ILogger<Handler> logger) : IHandler
+    public sealed class Handler(IDocumentStore store, ITemplateStore templates, INotInvoiceRuleStore rules, ITextExtractor extractor, ILogger<Handler> logger) : IHandler
     {
         public async Task<IReadOnlyList<Item>> HandleAsync(Command command, CancellationToken ct)
         {
@@ -35,16 +37,35 @@ public static class ProcessDocuments
             }
 
             var templateList = await templates.ListAsync(ct);
+            var ruleList = await rules.ListAsync(ct);
             var results = new List<Item>();
 
             foreach (var doc in all)
             {
-                if (!command.Reprocess && command.DocumentId is null && await store.GetResultAsync(doc, ct) is { Status: not ProcessingStatus.New })
+                var existing = await store.GetResultAsync(doc, ct);
+                // The user's "not an invoice" stands until the user takes it back.
+                if (existing?.Mark == UserMark.NotInvoice)
                     continue;
-                if (command.DocumentId is null && IsCoveringMailBody(doc, all))
+                if (!command.Reprocess && command.DocumentId is null && existing is { Status: not ProcessingStatus.New })
                     continue;
 
-                var result = await ProcessAsync(doc, templateList, ct);
+                var markedInvoice = existing?.Mark == UserMark.Invoice;
+                var rule = markedInvoice ? null : NotInvoiceRule.FindMatch(ruleList, doc.Source);
+                ProcessingResult result;
+                if (command.DocumentId is null && IsCoveringMailBody(doc, all))
+                {
+                    // The attachments decide; the body only needs the rule's verdict so the whole mail shows as not an invoice.
+                    if (rule is null)
+                        continue;
+                    result = NotInvoiceBy(rule);
+                }
+                else
+                {
+                    result = await ProcessAsync(doc, templateList, rule, ct);
+                }
+                if (markedInvoice)
+                    result = result with { Mark = UserMark.Invoice };
+
                 await store.SaveResultAsync(doc, result, ct);
                 results.Add(new Item(doc.Id, result.Status, result.TemplateId, result.Invoice, result.Messages));
                 logger.LogInformation("{Id}: {Status}", doc.Id, result.Status);
@@ -63,13 +84,18 @@ public static class ProcessDocuments
             foreach (var group in all.GroupBy(d => d.Source))
             {
                 var files = new List<(CollectedDocument Doc, ProcessingStatus Status)>();
+                var marks = new Dictionary<CollectedDocument, UserMark?>();
                 foreach (var doc in group)
-                    files.Add((doc, (await store.GetResultAsync(doc, ct))?.Status ?? ProcessingStatus.New));
+                {
+                    var existing = await store.GetResultAsync(doc, ct);
+                    files.Add((doc, existing?.Status ?? ProcessingStatus.New));
+                    marks[doc] = existing?.Mark;
+                }
 
                 foreach (var (doc, invoiceFile) in ToCover(files))
                 {
                     var result = new ProcessingResult(ProcessingStatus.Covered, null, null,
-                        [$"The invoice of this mail was found in {invoiceFile.FileName}."], DateTimeOffset.UtcNow);
+                        [$"The invoice of this mail was found in {invoiceFile.FileName}."], DateTimeOffset.UtcNow, Mark: marks[doc]);
                     await store.SaveResultAsync(doc, result, ct);
                     covered.Add(new Item(doc.Id, result.Status, null, null, result.Messages));
                     logger.LogInformation("{Id}: {Status} by {InvoiceFile}", doc.Id, result.Status, invoiceFile.FileName);
@@ -90,7 +116,7 @@ public static class ProcessDocuments
                 .Select(f => (f.Doc, invoiceFile));
         }
 
-        private async Task<ProcessingResult> ProcessAsync(CollectedDocument doc, IReadOnlyList<ParsingTemplate> templateList, CancellationToken ct)
+        private async Task<ProcessingResult> ProcessAsync(CollectedDocument doc, IReadOnlyList<ParsingTemplate> templateList, NotInvoiceRule? rule, CancellationToken ct)
         {
             var text = await extractor.ExtractAsync(doc, ct);
 
@@ -100,6 +126,10 @@ public static class ProcessDocuments
                 return new ProcessingResult(missing.Count == 0 ? ProcessingStatus.Parsed : ProcessingStatus.ParseFailed,
                     null, eInvoice, missing.Select(m => $"{m}: missing in e-invoice XML").ToList(), DateTimeOffset.UtcNow);
             }
+
+            // Embedded e-invoice data proves an invoice, so a rule only decides for everything else.
+            if (rule is not null)
+                return NotInvoiceBy(rule);
 
             if (text.NeedsOcr)
                 return new ProcessingResult(ProcessingStatus.NeedsOcr, null, null, ["Document has no text layer; OCR is not implemented yet."], DateTimeOffset.UtcNow);
@@ -115,6 +145,9 @@ public static class ProcessDocuments
                 requiredMissing ? ProcessingStatus.ParseFailed : ProcessingStatus.Parsed,
                 template.Id, parsed.Invoice with { Origin = $"template:{template.Id}" }, errors, DateTimeOffset.UtcNow);
         }
+
+        private static ProcessingResult NotInvoiceBy(NotInvoiceRule rule) =>
+            new(ProcessingStatus.NotInvoice, null, null, [$"Not an invoice by rule '{rule.Id}'."], DateTimeOffset.UtcNow, RuleId: rule.Id);
 
         private static List<string> MissingRequired(InvoiceData invoice)
         {

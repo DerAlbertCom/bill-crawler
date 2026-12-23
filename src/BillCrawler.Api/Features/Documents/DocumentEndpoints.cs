@@ -3,6 +3,8 @@ using BillCrawler.Core.Shared.Storage;
 using Microsoft.Net.Http.Headers;
 using Import = BillCrawler.Core.Features.Documents.ImportDocument.ImportDocument;
 using List = BillCrawler.Core.Features.Documents.ListDocuments.ListDocuments;
+using Invoice = BillCrawler.Core.Features.Documents.MarkInvoice.MarkInvoice;
+using NotInvoice = BillCrawler.Core.Features.Documents.MarkNotInvoice.MarkNotInvoice;
 using Process = BillCrawler.Core.Features.Documents.ProcessDocuments.ProcessDocuments;
 
 namespace BillCrawler.Api.Features.Documents;
@@ -64,5 +66,23 @@ public sealed class ProcessDocumentsEndpoint : IEndpoint
         app.MapPost("/documents/process", (Process.Command? command, Process.Handler handler, CancellationToken ct) =>
                 handler.HandleAsync(command ?? new Process.Command(), ct))
             .WithName("ProcessDocuments")
+            .WithTags("Documents");
+}
+
+public sealed class MarkNotInvoiceEndpoint : IEndpoint
+{
+    public void Map(IEndpointRouteBuilder app) =>
+        app.MapPost("/documents/not-invoice", (NotInvoice.Command command, NotInvoice.Handler handler, CancellationToken ct) =>
+                handler.HandleAsync(command, ct))
+            .WithName("MarkNotInvoice")
+            .WithTags("Documents");
+}
+
+public sealed class MarkInvoiceEndpoint : IEndpoint
+{
+    public void Map(IEndpointRouteBuilder app) =>
+        app.MapPost("/documents/invoice", (Invoice.Command command, Invoice.Handler handler, CancellationToken ct) =>
+                handler.HandleAsync(command, ct))
+            .WithName("MarkInvoice")
             .WithTags("Documents");
 }
