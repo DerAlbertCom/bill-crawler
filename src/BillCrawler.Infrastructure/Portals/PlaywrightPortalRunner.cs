@@ -215,6 +215,8 @@ public sealed class PlaywrightPortalRunner(
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright, headless: false);
         var options = ContextOptions(portalName);
+        // The page follows the window size; the default fixed 1280x720 viewport cuts off pages in a resized or tiled window
+        options.ViewportSize = ViewportSize.NoViewport;
         options.RecordHarPath = harPath;
         options.RecordHarContent = HarContentPolicy.Embed;
         var context = await browser.NewContextAsync(options);
