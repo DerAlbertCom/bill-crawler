@@ -44,11 +44,11 @@ public class TemplateEngineTests
     [Fact]
     public void The_template_s_document_type_goes_into_the_result()
     {
-        Assert.Null(TemplateEngine.Parse(Template(), Invoice).Invoice.DocumentType);
+        TemplateEngine.Parse(Template(), Invoice).Invoice.DocumentType.Should().BeNull();
 
         var statement = Template();
         statement.DocumentType = BillCrawler.Core.Shared.Storage.DocumentType.Statement;
-        Assert.Equal(BillCrawler.Core.Shared.Storage.DocumentType.Statement, TemplateEngine.Parse(statement, Invoice).Invoice.DocumentType);
+        TemplateEngine.Parse(statement, Invoice).Invoice.DocumentType.Should().Be(BillCrawler.Core.Shared.Storage.DocumentType.Statement);
     }
 
     [Fact]
@@ -56,24 +56,24 @@ public class TemplateEngineTests
     {
         var result = TemplateEngine.Parse(Template(), Invoice);
 
-        Assert.Empty(result.Errors);
+        result.Errors.Should().BeEmpty();
         var inv = result.Invoice;
-        Assert.Equal("RE-2026-000123", inv.InvoiceNumber);
-        Assert.Equal(new DateOnly(2026, 11, 15), inv.InvoiceDate);
-        Assert.Equal(new DateOnly(2026, 11, 29), inv.DueDate);
-        Assert.Equal(1260.00m, inv.NetAmount);
-        Assert.Equal(239.40m, inv.TaxAmount);
-        Assert.Equal(1499.40m, inv.GrossAmount);
-        Assert.Equal("EUR", inv.Currency);
-        Assert.Equal("K-998877", inv.CustomerNumber);
+        inv.InvoiceNumber.Should().Be("RE-2026-000123");
+        inv.InvoiceDate.Should().Be(new DateOnly(2026, 11, 15));
+        inv.DueDate.Should().Be(new DateOnly(2026, 11, 29));
+        inv.NetAmount.Should().Be(1260.00m);
+        inv.TaxAmount.Should().Be(239.40m);
+        inv.GrossAmount.Should().Be(1499.40m);
+        inv.Currency.Should().Be("EUR");
+        inv.CustomerNumber.Should().Be("K-998877");
     }
 
     [Fact]
     public void Pick_last_uses_the_last_match()
     {
         var rule = new FieldRule { Pattern = @"Zwischensumme\s+(?<value>[\d.,]+)", Type = FieldType.Decimal, Culture = "de-DE", Pick = FieldPick.Last };
-        Assert.Equal(1250.00m, TemplateEngine.ParseField("x", rule, Invoice).Value);
-        Assert.Equal(10.00m, TemplateEngine.ParseField("x", new FieldRule { Pattern = rule.Pattern, Type = FieldType.Decimal, Culture = "de-DE" }, Invoice).Value);
+        TemplateEngine.ParseField("x", rule, Invoice).Value.Should().Be(1250.00m);
+        TemplateEngine.ParseField("x", new FieldRule { Pattern = rule.Pattern, Type = FieldType.Decimal, Culture = "de-DE" }, Invoice).Value.Should().Be(10.00m);
     }
 
     [Theory]
@@ -82,28 +82,28 @@ public class TemplateEngineTests
     [InlineData("evil-muster-telekom.de", false)]
     [InlineData(null, false)]
     public void Matches_checks_sender_domain(string? domain, bool expected) =>
-        Assert.Equal(expected, TemplateEngine.Matches(Template(), Invoice, domain is null ? null : $"rechnung@{domain}"));
+        TemplateEngine.Matches(Template(), Invoice, domain is null ? null : $"rechnung@{domain}").Should().Be(expected);
 
     [Fact]
     public void Matches_requires_all_anchor_texts()
     {
         var template = Template();
         template.Match.SenderDomains.Clear();
-        Assert.True(TemplateEngine.Matches(template, Invoice, null));
+        TemplateEngine.Matches(template, Invoice, null).Should().BeTrue();
         template.Match.RequiredText.Add("Gibt es nicht");
-        Assert.False(TemplateEngine.Matches(template, Invoice, null));
+        TemplateEngine.Matches(template, Invoice, null).Should().BeFalse();
     }
 
     [Fact]
     public void Template_without_anchors_never_matches() =>
-        Assert.False(TemplateEngine.Matches(new ParsingTemplate(), Invoice, null));
+        TemplateEngine.Matches(new ParsingTemplate(), Invoice, null).Should().BeFalse();
 
     [Fact]
     public void Missing_required_rule_is_an_error()
     {
         var template = Template();
         template.Fields.GrossAmount = null;
-        Assert.Contains(TemplateEngine.Parse(template, Invoice).Errors, e => e.Field == "GrossAmount");
+        TemplateEngine.Parse(template, Invoice).Errors.Should().Contain(e => e.Field == "GrossAmount");
     }
 
     [Theory]
@@ -111,13 +111,13 @@ public class TemplateEngineTests
     [InlineData(@"Rechnungsnummer:\s*(?<value>[A-Z0-9-+)", "invalid pattern")]
     [InlineData(@"Gibt es nicht (?<value>\d+)", "did not match")]
     public void Bad_patterns_are_reported(string pattern, string expectedError) =>
-        Assert.Contains(expectedError, TemplateEngine.ParseField("x", new FieldRule { Pattern = pattern }, Invoice).Error);
+        TemplateEngine.ParseField("x", new FieldRule { Pattern = pattern }, Invoice).Error.Should().Contain(expectedError);
 
     [Fact]
     public void Catastrophic_backtracking_times_out()
     {
         var result = TemplateEngine.ParseField("x", new FieldRule { Pattern = @"^(?<value>(a+)+)$" }, new string('a', 40) + "!");
-        Assert.NotNull(result.Error);
+        result.Error.Should().NotBeNull();
     }
 
     [Theory]
@@ -127,8 +127,8 @@ public class TemplateEngineTests
     [InlineData("EUR 1,234.56", "en-US", "1234.56")]
     public void TryParseAmount_handles_cultures_and_signs(string raw, string culture, string expected)
     {
-        Assert.True(TemplateEngine.TryParseAmount(raw, CultureInfo.GetCultureInfo(culture), out var amount));
-        Assert.Equal(decimal.Parse(expected, CultureInfo.InvariantCulture), amount);
+        TemplateEngine.TryParseAmount(raw, CultureInfo.GetCultureInfo(culture), out var amount).Should().BeTrue();
+        amount.Should().Be(decimal.Parse(expected, CultureInfo.InvariantCulture));
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public class TemplateEngineTests
         generic.Match = new TemplateMatch { RequiredText = ["Muster Telekom GmbH"] };
         var specific = Template();
 
-        Assert.Equal("muster-telekom", TemplateEngine.FindTemplate([generic, specific], Invoice, "rechnung@muster-telekom.de")?.Id);
+        (TemplateEngine.FindTemplate([generic, specific], Invoice, "rechnung@muster-telekom.de")?.Id).Should().Be("muster-telekom");
     }
 
     /// <summary>Matches on the same vendor anchors with more of them, but reads another layout's labels.</summary>
@@ -157,11 +157,11 @@ public class TemplateEngineTests
     {
         var attempt = TemplateEngine.ParseBest([OtherLayout(), Template()], Invoice, "rechnung@muster-telekom.de");
 
-        Assert.NotNull(attempt);
-        Assert.Equal("muster-telekom", attempt.Template.Id);
-        Assert.Equal(0, attempt.RequiredMissing);
-        Assert.Equal(1499.40m, attempt.Result.Invoice.GrossAmount);
-        Assert.Equal(["muster-telekom-neu", "muster-telekom"], attempt.Candidates.Select(c => c.Id));
+        attempt.Should().NotBeNull();
+        attempt.Template.Id.Should().Be("muster-telekom");
+        attempt.RequiredMissing.Should().Be(0);
+        attempt.Result.Invoice.GrossAmount.Should().Be(1499.40m);
+        attempt.Candidates.Select(c => c.Id).Should().Equal("muster-telekom-neu", "muster-telekom");
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public class TemplateEngineTests
         var other = OtherLayout();
         other.Fields.GrossAmount = Template().Fields.GrossAmount;
 
-        Assert.Equal("muster-telekom-neu", TemplateEngine.ParseBest([Template(), other], Invoice, "rechnung@muster-telekom.de")?.Template.Id);
+        (TemplateEngine.ParseBest([Template(), other], Invoice, "rechnung@muster-telekom.de")?.Template.Id).Should().Be("muster-telekom-neu");
     }
 
     [Fact]
@@ -183,13 +183,13 @@ public class TemplateEngineTests
 
         var attempt = TemplateEngine.ParseBest([twoMissing, oneMissing], Invoice, "rechnung@muster-telekom.de");
 
-        Assert.Equal("muster-telekom", attempt?.Template.Id);
-        Assert.Equal(1, attempt?.RequiredMissing);
+        (attempt?.Template.Id).Should().Be("muster-telekom");
+        (attempt?.RequiredMissing).Should().Be(1);
     }
 
     [Fact]
     public void ParseBest_returns_null_when_no_template_matches() =>
-        Assert.Null(TemplateEngine.ParseBest([Template()], Invoice, "rechnung@andere.de"));
+        TemplateEngine.ParseBest([Template()], Invoice, "rechnung@andere.de").Should().BeNull();
 
     [Fact]
     public void Parse_reads_the_vendor_from_the_text_when_the_template_has_a_vendor_rule()
@@ -200,8 +200,8 @@ public class TemplateEngineTests
 
         var result = TemplateEngine.Parse(template, Invoice);
 
-        Assert.Equal("Muster Telekom GmbH", result.Invoice.VendorName);
-        Assert.Empty(result.Errors);
+        result.Invoice.VendorName.Should().Be("Muster Telekom GmbH");
+        result.Errors.Should().BeEmpty();
     }
 
     [Fact]
@@ -212,8 +212,8 @@ public class TemplateEngineTests
 
         var result = TemplateEngine.Parse(template, Invoice);
 
-        Assert.Equal("Muster Telekom GmbH", result.Invoice.VendorName);
-        Assert.Empty(result.Errors);
+        result.Invoice.VendorName.Should().Be("Muster Telekom GmbH");
+        result.Errors.Should().BeEmpty();
     }
 
     [Fact]
@@ -224,8 +224,8 @@ public class TemplateEngineTests
 
         var result = TemplateEngine.Parse(template, Invoice);
 
-        Assert.Equal(0, result.RequiredMissing);
-        Assert.Null(result.Invoice.InvoiceNumber);
+        result.RequiredMissing.Should().Be(0);
+        result.Invoice.InvoiceNumber.Should().BeNull();
     }
 
     [Fact]
@@ -237,6 +237,6 @@ public class TemplateEngineTests
 
         var attempt = TemplateEngine.ParseBest([noNumber, Template()], Invoice, "rechnung@muster-telekom.de");
 
-        Assert.Equal("muster-telekom", attempt?.Template.Id);
+        (attempt?.Template.Id).Should().Be("muster-telekom");
     }
 }

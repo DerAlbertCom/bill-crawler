@@ -20,11 +20,11 @@ public sealed class FileSystemDocumentStoreTests : IDisposable
         var added = await store.AddFilesAsync(mail, [new IncomingFile("rechnung.pdf", "application/pdf", "%PDF-1.7"u8.ToArray(), "portal:congstar:42")]);
 
         var all = await store.ListAsync().ToListAsync();
-        Assert.Equal(2, all.Count);
-        Assert.All(all, d => Assert.Equal(SourceInfo.GroupIdOf(mail), SourceInfo.GroupIdOf(d.Source)));
-        var pdf = Assert.Single(all, d => d.Kind == DocumentKind.Pdf);
-        Assert.Equal("portal:congstar:42", pdf.Origin);
-        Assert.Equal(added[0].Id, pdf.Id);
-        Assert.Null(all.Single(d => d.Kind == DocumentKind.MailBody).Origin);
+        all.Count.Should().Be(2);
+        all.Should().AllSatisfy(d => SourceInfo.GroupIdOf(d.Source).Should().Be(SourceInfo.GroupIdOf(mail)));
+        var pdf = all.Should().ContainSingle(d => d.Kind == DocumentKind.Pdf).Subject;
+        pdf.Origin.Should().Be("portal:congstar:42");
+        pdf.Id.Should().Be(added[0].Id);
+        all.Single(d => d.Kind == DocumentKind.MailBody).Origin.Should().BeNull();
     }
 }

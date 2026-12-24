@@ -34,17 +34,17 @@ public class LearnTemplateVerifyTests
     [InlineData("", null)]
     [InlineData(null, null)]
     public void Only_a_statement_or_receipt_is_noted_in_the_template(string? answer, BillCrawler.Core.Shared.Storage.DocumentType? expected) =>
-        Assert.Equal(expected, LearnTemplate.Handler.DocumentTypeOf(answer));
+        LearnTemplate.Handler.DocumentTypeOf(answer).Should().Be(expected);
 
     [Fact]
     public void Accepts_a_template_that_reproduces_the_values() =>
-        Assert.Empty(LearnTemplate.Verify(Template(), Expected, Text, null));
+        LearnTemplate.Verify(Template(), Expected, Text, null).Should().BeEmpty();
 
     [Fact]
     public void Reports_a_value_mismatch()
     {
         var problems = LearnTemplate.Verify(Template(@"Datum\s+(?<value>\d+)"), Expected, Text, null);
-        Assert.Contains(problems, p => p.StartsWith("fields.grossAmount produced \"1\""));
+        problems.Should().Contain(p => p.StartsWith("fields.grossAmount produced \"1\""));
     }
 
     [Fact]
@@ -52,21 +52,21 @@ public class LearnTemplateVerifyTests
     {
         var template = Template();
         template.Match.RequiredText = ["Andere Firma GmbH"];
-        Assert.Contains(LearnTemplate.Verify(template, Expected, Text, null), p => p.Contains("does not appear"));
+        LearnTemplate.Verify(template, Expected, Text, null).Should().Contain(p => p.Contains("does not appear"));
     }
 
     [Fact]
     public void Reports_required_values_the_ai_left_out()
     {
         var problems = LearnTemplate.Verify(Template(), Expected with { InvoiceDate = null }, Text, null);
-        Assert.Contains(problems, p => p.Contains("invoice.invoiceDate is required"));
+        problems.Should().Contain(p => p.Contains("invoice.invoiceDate is required"));
     }
 
     [Fact]
     public void An_invoice_without_a_number_needs_no_number()
     {
-        Assert.Empty(LearnTemplate.Handler.MissingRequired(Expected with { InvoiceNumber = null }));
-        Assert.Equal(["invoiceDate", "grossAmount"], LearnTemplate.Handler.MissingRequired(Expected with { InvoiceDate = "", GrossAmount = null }));
+        LearnTemplate.Handler.MissingRequired(Expected with { InvoiceNumber = null }).Should().BeEmpty();
+        LearnTemplate.Handler.MissingRequired(Expected with { InvoiceDate = "", GrossAmount = null }).Should().Equal("invoiceDate", "grossAmount");
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public class LearnTemplateVerifyTests
     public void Schema_stays_within_the_union_parameter_limit()
     {
         using var doc = System.Text.Json.JsonDocument.Parse(LearnTemplatePrompt.Schema);
-        Assert.InRange(CountUnions(doc.RootElement), 1, LearnTemplatePrompt.MaxUnionParameters);
+        CountUnions(doc.RootElement).Should().BeInRange(1, LearnTemplatePrompt.MaxUnionParameters);
 
         static int CountUnions(System.Text.Json.JsonElement e)
         {

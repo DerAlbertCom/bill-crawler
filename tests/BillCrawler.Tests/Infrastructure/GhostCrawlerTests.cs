@@ -22,31 +22,31 @@ public class GhostCrawlerTests
     {
         var invoices = GhostCrawler.ParseInvoices(JsonNode.Parse(Invoices)!);
 
-        Assert.Equal(2, invoices.Count);
-        Assert.Equal("20261214T000338Z", invoices[0].Id);
-        Assert.Equal(new DateTimeOffset(2026, 12, 14, 0, 3, 38, TimeSpan.Zero), invoices[0].Date);
-        Assert.Equal(5m, invoices[0].Amount);
-        Assert.Equal("https://invoice.stripe.com/i/acct_TEST123/live_SECRET1?s=ap", invoices[0].HostedUrl);
-        Assert.Equal(12.5m, invoices[1].Amount);
+        invoices.Count.Should().Be(2);
+        invoices[0].Id.Should().Be("20261214T000338Z");
+        invoices[0].Date.Should().Be(new DateTimeOffset(2026, 12, 14, 0, 3, 38, TimeSpan.Zero));
+        invoices[0].Amount.Should().Be(5m);
+        invoices[0].HostedUrl.Should().Be("https://invoice.stripe.com/i/acct_TEST123/live_SECRET1?s=ap");
+        invoices[1].Amount.Should().Be(12.5m);
     }
 
     [Fact]
     public void An_answer_without_invoices_gives_none() =>
-        Assert.Empty(GhostCrawler.ParseInvoices(JsonNode.Parse("{}")!));
+        GhostCrawler.ParseInvoices(JsonNode.Parse("{}")!).Should().BeEmpty();
 
     [Fact]
     public void Reads_the_billing_user_id()
     {
-        Assert.Equal("210", GhostCrawler.ParseUserId(JsonNode.Parse("""{"user":{"id":210,"email_address":"a@b.c"}}""")!));
-        Assert.Equal("abc", GhostCrawler.ParseUserId(JsonNode.Parse("""{"user":{"id":"abc"}}""")!));
-        Assert.Null(GhostCrawler.ParseUserId(JsonNode.Parse("""{"user":{}}""")!));
+        GhostCrawler.ParseUserId(JsonNode.Parse("""{"user":{"id":210,"email_address":"a@b.c"}}""")!).Should().Be("210");
+        GhostCrawler.ParseUserId(JsonNode.Parse("""{"user":{"id":"abc"}}""")!).Should().Be("abc");
+        GhostCrawler.ParseUserId(JsonNode.Parse("""{"user":{}}""")!).Should().BeNull();
     }
 
     [Fact]
     public void Builds_the_pdf_lookup_from_the_hosted_invoice_link()
     {
         var url = GhostCrawler.PdfFileUrl("https://invoice.stripe.com/i/acct_TEST123/live_SECRET1?s=ap");
-        Assert.Equal("https://invoicedata.stripe.com/invoice_pdf_file_url/acct_TEST123?secret=live_SECRET1", url?.ToString());
+        (url?.ToString()).Should().Be("https://invoicedata.stripe.com/invoice_pdf_file_url/acct_TEST123?secret=live_SECRET1");
     }
 
     [Theory]
@@ -54,7 +54,7 @@ public class GhostCrawlerTests
     [InlineData("https://invoice.stripe.com/i/acct_TEST123")]
     [InlineData("not a url")]
     public void Ignores_links_that_are_no_stripe_invoice(string link) =>
-        Assert.Null(GhostCrawler.PdfFileUrl(link));
+        GhostCrawler.PdfFileUrl(link).Should().BeNull();
 
     [Theory]
     [InlineData("attachment; filename=\"Invoice-A8C7D18-0118.pdf\"; filename*=UTF-8''Invoice-A8C7D18-0118.pdf", "Invoice-A8C7D18-0118.pdf")]
@@ -64,7 +64,7 @@ public class GhostCrawlerTests
     [InlineData("inline", null)]
     [InlineData(null, null)]
     public void Takes_the_file_name_from_the_download(string? header, string? expected) =>
-        Assert.Equal(expected, GhostCrawler.FileNameFrom(header));
+        GhostCrawler.FileNameFrom(header).Should().Be(expected);
 
     [Fact]
     public void Recognises_the_sign_in_code_request()
@@ -73,8 +73,8 @@ public class GhostCrawlerTests
             {"errors":[{"message":"User must verify session to login.","context":"A 6-digit sign-in verification code has been sent to your email to keep your account safe.","type":"Needs2FAError","details":null}]}
             """);
 
-        Assert.Equal("Needs2FAError", error?.Type);
-        Assert.StartsWith("A 6-digit", error?.Context);
+        (error?.Type).Should().Be("Needs2FAError");
+        (error?.Context).Should().StartWith("A 6-digit");
     }
 
     [Theory]
@@ -82,7 +82,7 @@ public class GhostCrawlerTests
     [InlineData("{}")]
     [InlineData("")]
     public void An_answer_without_errors_is_no_error(string body) =>
-        Assert.Null(GhostCrawler.ParseError(body));
+        GhostCrawler.ParseError(body).Should().BeNull();
 }
 
 public class GhostSignInCodeTests
@@ -92,18 +92,18 @@ public class GhostSignInCodeTests
 
     [Fact]
     public void Reads_the_code_from_the_subject() =>
-        Assert.Equal("770718", GhostCrawler.SignInCodeFrom(Mail("der-albert-com-sein-blog@ghost.io", "770718 is your Ghost sign in verification code")));
+        GhostCrawler.SignInCodeFrom(Mail("der-albert-com-sein-blog@ghost.io", "770718 is your Ghost sign in verification code")).Should().Be("770718");
 
     [Fact]
     public void Reads_the_code_from_the_preview_when_the_subject_has_none() =>
-        Assert.Equal("123456", GhostCrawler.SignInCodeFrom(Mail("blog@ghost.io", "Sign in", "Anmeldebestätigung Bitte gib deinen Bestätigungscode ein: 123456 Gerät Chrome")));
+        GhostCrawler.SignInCodeFrom(Mail("blog@ghost.io", "Sign in", "Anmeldebestätigung Bitte gib deinen Bestätigungscode ein: 123456 Gerät Chrome")).Should().Be("123456");
 
     [Theory]
     [InlineData("someone@example.com", "770718 is your Ghost sign in verification code")]
     [InlineData("blog@ghost.io", "New comment on post 123456")]
     [InlineData("blog@ghost.io", "1234567 is your Ghost sign in verification code")]
     public void Ignores_other_mails(string sender, string subject) =>
-        Assert.Null(GhostCrawler.SignInCodeFrom(Mail(sender, subject)));
+        GhostCrawler.SignInCodeFrom(Mail(sender, subject)).Should().BeNull();
 }
 
 public class MailedCodeReaderTests
@@ -142,8 +142,8 @@ public class MailedCodeReaderTests
 
         var code = await Reader(mailbox).WaitForCodeAsync(GhostCrawler.SignInCodeFrom, Requested, TimeSpan.FromSeconds(5), CancellationToken.None);
 
-        Assert.Equal("333333", code);
-        Assert.Equal(3, mailbox.Calls);
+        code.Should().Be("333333");
+        mailbox.Calls.Should().Be(3);
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public class MailedCodeReaderTests
 
         var code = await Reader(mailbox).WaitForCodeAsync(GhostCrawler.SignInCodeFrom, Requested, TimeSpan.FromMilliseconds(100), CancellationToken.None);
 
-        Assert.Null(code);
+        code.Should().BeNull();
     }
 
     [Fact]
@@ -163,7 +163,7 @@ public class MailedCodeReaderTests
 
         var code = await Reader(mailbox).WaitForCodeAsync(GhostCrawler.SignInCodeFrom, Requested, TimeSpan.FromMinutes(5), CancellationToken.None);
 
-        Assert.Null(code);
-        Assert.Equal(1, mailbox.Calls);
+        code.Should().BeNull();
+        mailbox.Calls.Should().Be(1);
     }
 }

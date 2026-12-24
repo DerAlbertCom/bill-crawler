@@ -21,10 +21,10 @@ public class FetchInvoicesTests
 
         var result = await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
 
-        Assert.Equal(1, result.Saved);
-        Assert.Equal(["Ihre Rechnung"], store.Saved.Select(s => s.Subject));
+        result.Saved.Should().Be(1);
+        store.Saved.Select(s => s.Subject).Should().Equal("Ihre Rechnung");
         // The stored item goes along, so login-free portals (Paddle) can follow the links in exactly the new mails.
-        Assert.Equal(store.Saved, result.Mails.Select(m => m.Stored).OfType<SourceInfo>());
+        result.Mails.Select(m => m.Stored).OfType<SourceInfo>().Should().Equal(store.Saved);
     }
 
     [Fact]
@@ -35,10 +35,10 @@ public class FetchInvoicesTests
 
         var result = await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
 
-        Assert.Equal(Now.AddDays(-90), mailbox.LastSince);
-        Assert.Equal(last, result.ScannedThrough);
-        Assert.Equal(last, state.State?.ScannedThrough);
-        Assert.False(result.More);
+        mailbox.LastSince.Should().Be(Now.AddDays(-90));
+        result.ScannedThrough.Should().Be(last);
+        (state.State?.ScannedThrough).Should().Be(last);
+        result.More.Should().BeFalse();
     }
 
     [Fact]
@@ -50,8 +50,8 @@ public class FetchInvoicesTests
 
         await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
 
-        Assert.Equal(mark, mailbox.LastSince);
-        Assert.Equal(["Rechnung neu"], store.Saved.Select(s => s.Subject));
+        mailbox.LastSince.Should().Be(mark);
+        store.Saved.Select(s => s.Subject).Should().Equal("Rechnung neu");
     }
 
     [Fact]
@@ -61,14 +61,14 @@ public class FetchInvoicesTests
         var (handler, store, state, _) = Create(mails);
 
         var first = await handler.HandleAsync(new FetchInvoices.Command(MaxMessages: 3), CancellationToken.None);
-        Assert.True(first.More);
-        Assert.Equal(mails[2].ReceivedAt, first.ScannedThrough);
-        Assert.Equal(mails[2].ReceivedAt, state.State?.ScannedThrough);
+        first.More.Should().BeTrue();
+        first.ScannedThrough.Should().Be(mails[2].ReceivedAt);
+        (state.State?.ScannedThrough).Should().Be(mails[2].ReceivedAt);
 
         var second = await handler.HandleAsync(new FetchInvoices.Command(MaxMessages: 3), CancellationToken.None);
-        Assert.False(second.More);
-        Assert.Equal(1, second.AlreadyStored); // the mail at the mark is looked at again, but not stored twice
-        Assert.Equal(5, store.Saved.Count);
+        second.More.Should().BeFalse();
+        second.AlreadyStored.Should().Be(1); // the mail at the mark is looked at again, but not stored twice
+        store.Saved.Count.Should().Be(5);
     }
 
     [Fact]
@@ -81,9 +81,9 @@ public class FetchInvoicesTests
         var since = new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero);
         await handler.HandleAsync(new FetchInvoices.Command(since), CancellationToken.None);
 
-        Assert.Equal(since, mailbox.LastSince);
-        Assert.Equal(["Rechnung 2024"], store.Saved.Select(s => s.Subject));
-        Assert.Equal(mark, state.State?.ScannedThrough);
+        mailbox.LastSince.Should().Be(since);
+        store.Saved.Select(s => s.Subject).Should().Equal("Rechnung 2024");
+        (state.State?.ScannedThrough).Should().Be(mark);
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public class FetchInvoicesTests
 
         await handler.HandleAsync(new FetchInvoices.Command(Now.AddDays(-2)), CancellationToken.None);
 
-        Assert.Equal(mark, state.State?.ScannedThrough);
+        (state.State?.ScannedThrough).Should().Be(mark);
     }
 
     [Fact]
@@ -105,9 +105,9 @@ public class FetchInvoicesTests
 
         var result = await handler.HandleAsync(new FetchInvoices.Command(DryRun: true), CancellationToken.None);
 
-        Assert.Equal(1, result.Candidates);
-        Assert.Empty(store.Saved);
-        Assert.Null(state.State);
+        result.Candidates.Should().Be(1);
+        store.Saved.Should().BeEmpty();
+        state.State.Should().BeNull();
     }
 
     [Fact]
@@ -121,9 +121,9 @@ public class FetchInvoicesTests
 
         var result = await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
 
-        Assert.Equal(2, result.SkippedInFolders);
-        var saved = Assert.Single(store.Saved);
-        Assert.Equal("Posteingang", saved.Folder);
+        result.SkippedInFolders.Should().Be(2);
+        var saved = store.Saved.Should().ContainSingle().Subject;
+        saved.Folder.Should().Be("Posteingang");
     }
 
     [Fact]
@@ -135,8 +135,8 @@ public class FetchInvoicesTests
 
         var result = await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
 
-        Assert.Equal(1, result.AlreadyStored);
-        Assert.Equal("Bestellungen", Assert.Single(store.Saved).Folder);
+        result.AlreadyStored.Should().Be(1);
+        store.Saved.Should().ContainSingle().Subject.Folder.Should().Be("Bestellungen");
     }
 
     [Fact]
@@ -150,8 +150,8 @@ public class FetchInvoicesTests
 
         var result = await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
 
-        Assert.Equal(1, result.Saved);
-        Assert.Equal([overview.Subject], store.Saved.Select(s => s.Subject));
+        result.Saved.Should().Be(1);
+        store.Saved.Select(s => s.Subject).Should().Equal(overview.Subject);
     }
 
     [Fact]
@@ -166,8 +166,8 @@ public class FetchInvoicesTests
 
         await handler.HandleAsync(new FetchInvoices.Command(), CancellationToken.None);
 
-        Assert.Equal(["Ihr Dokument"], store.Saved.Select(s => s.Subject));
-        Assert.Empty(mailbox.AttachmentLookups);
+        store.Saved.Select(s => s.Subject).Should().Equal("Ihr Dokument");
+        mailbox.AttachmentLookups.Should().BeEmpty();
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public class FetchInvoicesTests
         await handler.HandleAsync(new FetchInvoices.Command(DryRun: true), CancellationToken.None);
 
         // Mail 1 needs its attachments to download them, mail 2 to check their names; mail 3 has none.
-        Assert.Equal(["1", "2"], mailbox.AttachmentLookups);
+        mailbox.AttachmentLookups.Should().Equal("1", "2");
     }
 
     [Fact]
@@ -199,9 +199,9 @@ public class FetchInvoicesTests
 
         var result = await handler.HandleAsync(new FetchInvoices.Command(Now.AddDays(-60), CollectRuleId: "q-park"), CancellationToken.None);
 
-        Assert.Equal(2, result.Scanned);
-        Assert.Equal(["1", "3"], store.Saved.Select(s => s.SourceId.Trim('<', '>').Split('@')[0]));
-        Assert.Equal(mark, state.State?.ScannedThrough);
+        result.Scanned.Should().Be(2);
+        store.Saved.Select(s => s.SourceId.Trim('<', '>').Split('@')[0]).Should().Equal("1", "3");
+        (state.State?.ScannedThrough).Should().Be(mark);
     }
 
     [Fact]
@@ -209,8 +209,9 @@ public class FetchInvoicesTests
     {
         var (handler, _, _, _) = Create([]);
 
-        await Assert.ThrowsAsync<KeyNotFoundException>(() =>
-            handler.HandleAsync(new FetchInvoices.Command(CollectRuleId: "nope"), CancellationToken.None));
+        var act = () =>
+            handler.HandleAsync(new FetchInvoices.Command(CollectRuleId: "nope"), CancellationToken.None);
+        await act.Should().ThrowExactlyAsync<KeyNotFoundException>();
     }
 
     private static MailSummary Mail(string id, string subject, DateTimeOffset receivedAt) =>

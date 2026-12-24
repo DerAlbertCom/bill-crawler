@@ -12,10 +12,10 @@ public class PaymentReceiptMatcherTests
         var paddle = Entry("paddle", "help@paddle.com", "Paddle.com Market Ltd", 65.55m, "USD", Day);
         var paypal = Entry("paypal", "service@paypal.de", "Paddle.net", 65.55m, "USD", Day.AddMinutes(1));
 
-        var pair = Assert.Single(PaymentReceiptMatcher.Match([paddle, paypal]));
+        var pair = PaymentReceiptMatcher.Match([paddle, paypal]).Should().ContainSingle().Subject;
 
-        Assert.Equal(paypal.Source, pair.Receipt);
-        Assert.Equal(paddle.Source, pair.Invoice);
+        pair.Receipt.Should().Be(paypal.Source);
+        pair.Invoice.Should().Be(paddle.Source);
     }
 
     [Theory]
@@ -28,7 +28,7 @@ public class PaymentReceiptMatcherTests
         var invoice = Entry("inv", sender, null, gross, currency, Day.AddDays(daysLater));
         var paypal = Entry("paypal", "service@paypal.de", "Paddle.net", 65.55m, "USD", Day);
 
-        Assert.Empty(PaymentReceiptMatcher.Match([invoice, paypal]));
+        PaymentReceiptMatcher.Match([invoice, paypal]).Should().BeEmpty();
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public class PaymentReceiptMatcherTests
         };
         var second = Entry("p2", "service@paypal.de", "Paddle.net", 10m, "USD", Day);
 
-        Assert.Empty(PaymentReceiptMatcher.Match([invoice, joined, second]));
+        PaymentReceiptMatcher.Match([invoice, joined, second]).Should().BeEmpty();
     }
 
     [Theory]
@@ -49,7 +49,7 @@ public class PaymentReceiptMatcherTests
     [InlineData("Hetzner Online GmbH", new[] { "hetzner" })]
     [InlineData(null, new string[0])]
     public void Merchant_words_skip_legal_forms_and_domains(string? name, string[] expected) =>
-        Assert.Equal(expected, PaymentReceiptMatcher.MerchantWords(name));
+        PaymentReceiptMatcher.MerchantWords(name).Should().Equal(expected);
 
     private static PaymentReceiptMatcher.Entry Entry(string id, string sender, string? vendor, decimal gross, string currency, DateTimeOffset received) =>
         new(new SourceInfo("mail", id, sender, null, received),

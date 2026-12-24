@@ -17,16 +17,16 @@ public class CongstarCrawlerTests
     {
         var bills = CongstarCrawler.ParseBills(Bills);
 
-        Assert.Equal(2, bills.Count);
-        Assert.Equal("2FRabc", bills[0].Id);
-        Assert.Equal("7600000001", bills[0].Number);
-        Assert.Equal(23.0m, bills[0].Amount);
-        Assert.Equal(new DateTimeOffset(2026, 12, 15, 0, 0, 0, TimeSpan.Zero), bills[0].IssuedAt);
-        Assert.Equal(new DateTimeOffset(2026, 5, 15, 0, 0, 0, TimeSpan.Zero), bills[1].IssuedAt);
+        bills.Count.Should().Be(2);
+        bills[0].Id.Should().Be("2FRabc");
+        bills[0].Number.Should().Be("7600000001");
+        bills[0].Amount.Should().Be(23.0m);
+        bills[0].IssuedAt.Should().Be(new DateTimeOffset(2026, 12, 15, 0, 0, 0, TimeSpan.Zero));
+        bills[1].IssuedAt.Should().Be(new DateTimeOffset(2026, 5, 15, 0, 0, 0, TimeSpan.Zero));
     }
 
     [Fact]
-    public void An_empty_list_is_empty() => Assert.Empty(CongstarCrawler.ParseBills("""{"bills":[]}"""));
+    public void An_empty_list_is_empty() => CongstarCrawler.ParseBills("""{"bills":[]}""").Should().BeEmpty();
 
     [Theory]
     [InlineData("""inline; filename="congstar_1_2026_11_Monatsrechnung_7600000001.pdf.pdf" """, "congstar_1_2026_11_Monatsrechnung_7600000001.pdf")]
@@ -35,6 +35,6 @@ public class CongstarCrawlerTests
     [InlineData(null, null)]
     public void Takes_the_file_name_from_content_disposition(string? header, string? expected)
     {
-        Assert.Equal(expected, CongstarCrawler.FileNameFrom(header));
+        CongstarCrawler.FileNameFrom(header).Should().Be(expected);
     }
 }

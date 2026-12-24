@@ -24,23 +24,23 @@ public class CoverSiblingsTests
             (body, ProcessingStatus.New),
         ]).ToList();
 
-        Assert.Equal([receipt, body], covered.Select(c => c.Doc));
-        Assert.All(covered, c => Assert.Same(invoice, c.InvoiceFile));
+        covered.Select(c => c.Doc).Should().Equal(receipt, body);
+        covered.Should().AllSatisfy(c => c.InvoiceFile.Should().BeSameAs(invoice));
     }
 
     [Fact]
     public void Leaves_a_mail_without_a_parsed_file_alone() =>
-        Assert.Empty(ProcessDocuments.Handler.ToCover(
+        ProcessDocuments.Handler.ToCover(
         [
             (Doc("Invoice.pdf", DocumentKind.Pdf), ProcessingStatus.NeedsTemplate),
             (Doc("message.mail.html", DocumentKind.MailBody), ProcessingStatus.New),
-        ]));
+        ]).Should().BeEmpty();
 
     [Fact]
     public void Does_not_cover_files_twice() =>
-        Assert.Empty(ProcessDocuments.Handler.ToCover(
+        ProcessDocuments.Handler.ToCover(
         [
             (Doc("Invoice.pdf", DocumentKind.Pdf), ProcessingStatus.Parsed),
             (Doc("message.mail.html", DocumentKind.MailBody), ProcessingStatus.Covered),
-        ]));
+        ]).Should().BeEmpty();
 }

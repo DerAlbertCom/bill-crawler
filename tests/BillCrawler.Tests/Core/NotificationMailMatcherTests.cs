@@ -20,7 +20,7 @@ public class NotificationMailMatcherTests
             Mail("other-vendor", "billing@vodafone.de", InvoiceDate.AddHours(1)),
         };
 
-        Assert.Equal("same-day", NotificationMailMatcher.Find(docs, "congstar.de", InvoiceDate, "portal:congstar:")?.SourceId);
+        (NotificationMailMatcher.Find(docs, "congstar.de", InvoiceDate, "portal:congstar:")?.SourceId).Should().Be("same-day");
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public class NotificationMailMatcherTests
             Mail("too-late", "kundenservice@congstar.de", InvoiceDate.AddDays(8)),
         };
 
-        Assert.Null(NotificationMailMatcher.Find(docs, "congstar.de", InvoiceDate, "portal:congstar:"));
+        NotificationMailMatcher.Find(docs, "congstar.de", InvoiceDate, "portal:congstar:").Should().BeNull();
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public class NotificationMailMatcherTests
             Mail("free", "noreply@info.congstar.de", InvoiceDate.AddDays(1)),
         };
 
-        Assert.Equal("free", NotificationMailMatcher.Find(docs, "congstar.de", InvoiceDate, "portal:congstar:")?.SourceId);
+        (NotificationMailMatcher.Find(docs, "congstar.de", InvoiceDate, "portal:congstar:")?.SourceId).Should().Be("free");
     }
 
     [Fact]
@@ -62,7 +62,7 @@ public class NotificationMailMatcherTests
 
         var waiting = NotificationMailMatcher.MailsWithoutInvoiceFile(docs, "congstar.de");
 
-        Assert.Equal(["older-waiting", "waiting"], waiting.Select(s => s.SourceId));
+        waiting.Select(s => s.SourceId).Should().Equal("older-waiting", "waiting");
     }
 
     [Theory]
@@ -72,5 +72,5 @@ public class NotificationMailMatcherTests
     [InlineData("congstar.de", false)]
     [InlineData(null, false)]
     public void Sender_domain_includes_subdomains(string? sender, bool expected) =>
-        Assert.Equal(expected, NotificationMailMatcher.IsFromDomain(sender, "congstar.de"));
+        NotificationMailMatcher.IsFromDomain(sender, "congstar.de").Should().Be(expected);
 }
