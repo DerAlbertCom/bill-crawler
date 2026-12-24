@@ -15,6 +15,6 @@ describe('App', () => {
     await fixture.whenStable();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('h1')?.textContent).toContain('bill-crawler');
-    expect(el.querySelectorAll('nav a').length).toBe(4);
+    expect(el.querySelectorAll('nav a').length).toBe(6);
   });
 });
