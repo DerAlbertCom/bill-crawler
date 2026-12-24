@@ -5,6 +5,9 @@ namespace BillCrawler.Tests.Infrastructure;
 public class PdfTextTests
 {
     [Fact]
+    public void Ci_probe() => 1.Should().Be(2);
+
+    [Fact]
     public void Unmapped_glyphs_get_their_actual_text_in_order()
     {
         var text = PdfHtmlTextExtractor.ReplaceUnmappedGlyphs("QJVHXXGJ\00004 #380\06343 +\01", ["-", "-", "+"]);
