@@ -15,21 +15,21 @@ public class InvoiceMailRulesTests
     [InlineData("Your invoice #123", true)]
     [InlineData("Newsletter Dezember", false)]
     public void Subject_keywords_make_a_candidate(string subject, bool expected) =>
-        Assert.Equal(expected, InvoiceMailRules.IsCandidate(Keywords, Mail(subject), []));
+        InvoiceMailRules.IsCandidate(Keywords, Mail(subject), []).Should().Be(expected);
 
     [Fact]
     public void Attachment_name_or_xml_makes_a_candidate()
     {
-        Assert.True(InvoiceMailRules.IsCandidate(Keywords, Mail("Dokumente"), [new("a", "Rechnung_2026_11.pdf", "application/pdf", 50_000, false)]));
-        Assert.True(InvoiceMailRules.IsCandidate(Keywords, Mail("Dokumente"), [new("a", "4711.xml", "application/xml", 5_000, false)]));
-        Assert.False(InvoiceMailRules.IsCandidate(Keywords, Mail("Dokumente"), [new("a", "AGB.pdf", "application/pdf", 50_000, false)]));
+        InvoiceMailRules.IsCandidate(Keywords, Mail("Dokumente"), [new("a", "Rechnung_2026_11.pdf", "application/pdf", 50_000, false)]).Should().BeTrue();
+        InvoiceMailRules.IsCandidate(Keywords, Mail("Dokumente"), [new("a", "4711.xml", "application/xml", 5_000, false)]).Should().BeTrue();
+        InvoiceMailRules.IsCandidate(Keywords, Mail("Dokumente"), [new("a", "AGB.pdf", "application/pdf", 50_000, false)]).Should().BeFalse();
     }
 
     [Fact]
     public void The_header_alone_decides_for_subject_and_preview_keywords()
     {
-        Assert.True(InvoiceMailRules.IsHeaderCandidate(Keywords, Mail("Dokumente", "anbei Ihre Rechnung")));
-        Assert.False(InvoiceMailRules.IsHeaderCandidate(Keywords, Mail("Dokumente")));
+        InvoiceMailRules.IsHeaderCandidate(Keywords, Mail("Dokumente", "anbei Ihre Rechnung")).Should().BeTrue();
+        InvoiceMailRules.IsHeaderCandidate(Keywords, Mail("Dokumente")).Should().BeFalse();
     }
 
     [Theory]
@@ -40,5 +40,5 @@ public class InvoiceMailRulesTests
     [InlineData("photo.jpg", "image/jpeg", 300_000, true, false)]
     [InlineData("agb.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 30_000, false, false)]
     public void Invoice_attachments_are_recognized(string name, string type, long size, bool inline, bool expected) =>
-        Assert.Equal(expected, InvoiceMailRules.IsInvoiceAttachment(new("a", name, type, size, inline)));
+        InvoiceMailRules.IsInvoiceAttachment(new("a", name, type, size, inline)).Should().Be(expected);
 }

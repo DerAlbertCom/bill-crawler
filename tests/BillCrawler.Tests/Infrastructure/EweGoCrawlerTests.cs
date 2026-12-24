@@ -23,29 +23,29 @@ public class EweGoCrawlerTests
     {
         var (invoices, next) = EweGoCrawler.ParseInvoices(JsonNode.Parse(Invoices)!);
 
-        Assert.Equal(2, invoices.Count);
-        Assert.Equal("inv-1", invoices[0].Id);
-        Assert.Equal("doc-1", invoices[0].DocumentId);
-        Assert.Equal(new DateOnly(2026, 6, 1), invoices[0].Month);
-        Assert.Equal(new DateTimeOffset(2026, 6, 30, 0, 0, 0, TimeSpan.Zero), invoices[0].Date);
-        Assert.Equal("EWE-Go_Rechnung_2026-06.pdf", invoices[0].FileName);
-        Assert.Equal("doc-card", invoices[1].DocumentId);
-        Assert.Null(invoices[1].Month);
-        Assert.Equal("card-1", next);
+        invoices.Count.Should().Be(2);
+        invoices[0].Id.Should().Be("inv-1");
+        invoices[0].DocumentId.Should().Be("doc-1");
+        invoices[0].Month.Should().Be(new DateOnly(2026, 6, 1));
+        invoices[0].Date.Should().Be(new DateTimeOffset(2026, 6, 30, 0, 0, 0, TimeSpan.Zero));
+        invoices[0].FileName.Should().Be("EWE-Go_Rechnung_2026-06.pdf");
+        invoices[1].DocumentId.Should().Be("doc-card");
+        invoices[1].Month.Should().BeNull();
+        next.Should().Be("card-1");
     }
 
     [Fact]
     public void The_last_page_has_no_next_cursor()
     {
         var (_, next) = EweGoCrawler.ParseInvoices(JsonNode.Parse("""{"data":{"contract":{"invoices":{"edges":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}""")!);
-        Assert.Null(next);
+        next.Should().BeNull();
     }
 
     [Fact]
     public void Takes_only_billing_contracts()
     {
         var json = JsonNode.Parse("""{"data":{"customer":{"contracts":[{"id":"charging","isBillingContract":false},{"id":"billing","isBillingContract":true}]}}}""")!;
-        Assert.Equal(["billing"], EweGoCrawler.ParseBillingContracts(json));
+        EweGoCrawler.ParseBillingContracts(json).Should().Equal("billing");
     }
 
     [Fact]
@@ -62,11 +62,11 @@ public class EweGoCrawlerTests
             Mail("april", "Ihre EWE Go Ladetarif-Rechnung \"April, 2026\"", new(2026, 5, 8, 0, 0, 0, TimeSpan.Zero)),
         };
 
-        Assert.Equal("april", EweGoCrawler.FindMail(mails, invoice)?.SourceId);
-        Assert.Null(EweGoCrawler.FindMail([mails[1] with { Origin = "portal:ewe-go:other" }], invoice));
-        Assert.Null(EweGoCrawler.FindMail(mails, invoice with { Month = null }));
+        (EweGoCrawler.FindMail(mails, invoice)?.SourceId).Should().Be("april");
+        EweGoCrawler.FindMail([mails[1] with { Origin = "portal:ewe-go:other" }], invoice).Should().BeNull();
+        EweGoCrawler.FindMail(mails, invoice with { Month = null }).Should().BeNull();
     }
 
     [Fact]
-    public void Month_label_is_german() => Assert.Equal("März, 2026", EweGoCrawler.MonthLabel(new DateOnly(2026, 3, 1)));
+    public void Month_label_is_german() => EweGoCrawler.MonthLabel(new DateOnly(2026, 3, 1)).Should().Be("März, 2026");
 }

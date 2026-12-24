@@ -41,12 +41,12 @@ public class NotInvoiceTests
         var body = Add(Newsletter, "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate);
         var other = Add(Newsletter2, "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate);
 
-        var result = await MarkHandler().HandleAsync(new MarkNotInvoice.Command(body.Id), default);
+        var result = await MarkHandler().HandleAsync(new MarkNotInvoice.Command(body.Id), TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, result.Marked);
-        Assert.Null(result.Rule);
-        Assert.Equal(UserMark.NotInvoice, _store.Results[body.Id].Mark);
-        Assert.Equal(ProcessingStatus.NeedsTemplate, _store.Results[other.Id].Status);
+        result.Marked.Should().Be(1);
+        result.Rule.Should().BeNull();
+        _store.Results[body.Id].Mark.Should().Be(UserMark.NotInvoice);
+        _store.Results[other.Id].Status.Should().Be(ProcessingStatus.NeedsTemplate);
     }
 
     [Fact]
@@ -56,23 +56,24 @@ public class NotInvoiceTests
         var other = Add(Newsletter2, "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate);
         var abo = Add(Abo, "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate);
 
-        var result = await MarkHandler().HandleAsync(new MarkNotInvoice.Command(body.Id, new(Sender: Newsletter.Sender)), default);
+        var result = await MarkHandler().HandleAsync(new MarkNotInvoice.Command(body.Id, new(Sender: Newsletter.Sender)), TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, result.AlsoMatched);
-        Assert.Single(_rules.Rules);
-        Assert.Equal(ProcessingStatus.NotInvoice, _store.Results[other.Id].Status);
-        Assert.Equal(result.Rule!.Id, _store.Results[other.Id].RuleId);
-        Assert.Null(_store.Results[other.Id].Mark);
-        Assert.Equal(ProcessingStatus.NeedsTemplate, _store.Results[abo.Id].Status);
+        result.AlsoMatched.Should().Be(1);
+        _rules.Rules.Should().ContainSingle();
+        _store.Results[other.Id].Status.Should().Be(ProcessingStatus.NotInvoice);
+        _store.Results[other.Id].RuleId.Should().Be(result.Rule!.Id);
+        _store.Results[other.Id].Mark.Should().BeNull();
+        _store.Results[abo.Id].Status.Should().Be(ProcessingStatus.NeedsTemplate);
     }
 
     [Fact]
     public async Task A_rule_that_does_not_match_the_mail_itself_is_refused()
     {
         var body = Add(Newsletter, "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate);
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            MarkHandler().HandleAsync(new MarkNotInvoice.Command(body.Id, new(SubjectContains: "Rechnung")), default));
-        Assert.Empty(_rules.Rules);
+        var act = () =>
+            MarkHandler().HandleAsync(new MarkNotInvoice.Command(body.Id, new(SubjectContains: "Rechnung")), TestContext.Current.CancellationToken);
+        await act.Should().ThrowExactlyAsync<ArgumentException>();
+        _rules.Rules.Should().BeEmpty();
     }
 
     [Fact]
@@ -83,9 +84,9 @@ public class NotInvoiceTests
         var parsed = new ProcessingResult(ProcessingStatus.Parsed, "t", null, [], DateTimeOffset.UtcNow);
         var needs = new ProcessingResult(ProcessingStatus.NeedsTemplate, null, null, [], DateTimeOffset.UtcNow);
 
-        Assert.Empty(NotInvoiceMarking.ToMarkByRule([(pdf, parsed), (body, needs)]));
-        Assert.Empty(NotInvoiceMarking.ToMarkByRule([(pdf, needs with { Mark = UserMark.Invoice }), (body, null)]));
-        Assert.Equal([pdf], NotInvoiceMarking.ToMarkByRule([(pdf, needs), (body, null)]));
+        NotInvoiceMarking.ToMarkByRule([(pdf, parsed), (body, needs)]).Should().BeEmpty();
+        NotInvoiceMarking.ToMarkByRule([(pdf, needs with { Mark = UserMark.Invoice }), (body, null)]).Should().BeEmpty();
+        NotInvoiceMarking.ToMarkByRule([(pdf, needs), (body, null)]).Should().Equal(pdf);
     }
 
     [Fact]
@@ -95,11 +96,11 @@ public class NotInvoiceTests
         var newMail = Add(Newsletter2, "message.mail.html", DocumentKind.MailBody);
         var abo = Add(Abo, "message.mail.html", DocumentKind.MailBody);
 
-        await ProcessHandler().HandleAsync(new ProcessDocuments.Command(), default);
+        await ProcessHandler().HandleAsync(new ProcessDocuments.Command(), TestContext.Current.CancellationToken);
 
-        Assert.Equal(ProcessingStatus.NotInvoice, _store.Results[newMail.Id].Status);
-        Assert.Equal("spiegel", _store.Results[newMail.Id].RuleId);
-        Assert.Equal(ProcessingStatus.NeedsTemplate, _store.Results[abo.Id].Status);
+        _store.Results[newMail.Id].Status.Should().Be(ProcessingStatus.NotInvoice);
+        _store.Results[newMail.Id].RuleId.Should().Be("spiegel");
+        _store.Results[abo.Id].Status.Should().Be(ProcessingStatus.NeedsTemplate);
     }
 
     [Fact]
@@ -109,10 +110,10 @@ public class NotInvoiceTests
         var pdf = Add(Newsletter, "Angebot.pdf", DocumentKind.Pdf);
         var body = Add(Newsletter, "message.mail.html", DocumentKind.MailBody);
 
-        await ProcessHandler().HandleAsync(new ProcessDocuments.Command(), default);
+        await ProcessHandler().HandleAsync(new ProcessDocuments.Command(), TestContext.Current.CancellationToken);
 
-        Assert.Equal(ProcessingStatus.NotInvoice, _store.Results[pdf.Id].Status);
-        Assert.Equal(ProcessingStatus.NotInvoice, _store.Results[body.Id].Status);
+        _store.Results[pdf.Id].Status.Should().Be(ProcessingStatus.NotInvoice);
+        _store.Results[body.Id].Status.Should().Be(ProcessingStatus.NotInvoice);
     }
 
     [Fact]
@@ -143,12 +144,12 @@ public class NotInvoiceTests
         var handler = new ProcessDocuments.Handler(_store, new OneTemplate(template), _rules, new FixedText(texts),
             NullLogger<ProcessDocuments.Handler>.Instance);
 
-        await handler.HandleAsync(new ProcessDocuments.Command(), default);
+        await handler.HandleAsync(new ProcessDocuments.Command(), TestContext.Current.CancellationToken);
 
-        Assert.Equal(ProcessingStatus.NotInvoice, _store.Results[newsletter.Id].Status);
-        Assert.Equal(ProcessingStatus.Parsed, _store.Results[invoice.Id].Status);
-        Assert.Equal("E0800ABC", _store.Results[invoice.Id].Invoice!.InvoiceNumber);
-        Assert.Equal(ProcessingStatus.Covered, _store.Results[invoiceBody.Id].Status);
+        _store.Results[newsletter.Id].Status.Should().Be(ProcessingStatus.NotInvoice);
+        _store.Results[invoice.Id].Status.Should().Be(ProcessingStatus.Parsed);
+        _store.Results[invoice.Id].Invoice!.InvoiceNumber.Should().Be("E0800ABC");
+        _store.Results[invoiceBody.Id].Status.Should().Be(ProcessingStatus.Covered);
     }
 
     [Fact]
@@ -157,15 +158,15 @@ public class NotInvoiceTests
         _rules.Rules.Add(new NotInvoiceRule("spiegel", null, "spiegel.de", null, DateTimeOffset.UtcNow, null));
         var marked = Add(Newsletter2, "message.mail.html", DocumentKind.MailBody);
         var abo = Add(Abo, "message.mail.html", DocumentKind.MailBody);
-        await MarkHandler().HandleAsync(new MarkNotInvoice.Command(marked.Id), default);
-        await new MarkInvoice.Handler(_store).HandleAsync(new MarkInvoice.Command(abo.Id), default);
+        await MarkHandler().HandleAsync(new MarkNotInvoice.Command(marked.Id), TestContext.Current.CancellationToken);
+        await new MarkInvoice.Handler(_store).HandleAsync(new MarkInvoice.Command(abo.Id), TestContext.Current.CancellationToken);
 
-        await ProcessHandler().HandleAsync(new ProcessDocuments.Command(Reprocess: true), default);
+        await ProcessHandler().HandleAsync(new ProcessDocuments.Command(Reprocess: true), TestContext.Current.CancellationToken);
 
-        Assert.Equal(ProcessingStatus.NotInvoice, _store.Results[marked.Id].Status);
-        Assert.Equal(UserMark.NotInvoice, _store.Results[marked.Id].Mark);
-        Assert.Equal(ProcessingStatus.NeedsTemplate, _store.Results[abo.Id].Status);
-        Assert.Equal(UserMark.Invoice, _store.Results[abo.Id].Mark);
+        _store.Results[marked.Id].Status.Should().Be(ProcessingStatus.NotInvoice);
+        _store.Results[marked.Id].Mark.Should().Be(UserMark.NotInvoice);
+        _store.Results[abo.Id].Status.Should().Be(ProcessingStatus.NeedsTemplate);
+        _store.Results[abo.Id].Mark.Should().Be(UserMark.Invoice);
     }
 
     [Fact]
@@ -173,14 +174,14 @@ public class NotInvoiceTests
     {
         var first = Add(Newsletter, "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate);
         var second = Add(Newsletter2, "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate);
-        var rule = (await MarkHandler().HandleAsync(new MarkNotInvoice.Command(first.Id, new(Sender: Newsletter.Sender)), default)).Rule!;
+        var rule = (await MarkHandler().HandleAsync(new MarkNotInvoice.Command(first.Id, new(Sender: Newsletter.Sender)), TestContext.Current.CancellationToken)).Rule!;
 
-        var result = await new DeleteRule.Handler(_rules, _store).HandleAsync(new DeleteRule.Command(rule.Id), default);
+        var result = await new DeleteRule.Handler(_rules, _store).HandleAsync(new DeleteRule.Command(rule.Id), TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, result.Reset);
-        Assert.Equal(ProcessingStatus.New, _store.Results[second.Id].Status);
-        Assert.Equal(UserMark.NotInvoice, _store.Results[first.Id].Mark);
-        Assert.Empty(_rules.Rules);
+        result.Reset.Should().Be(1);
+        _store.Results[second.Id].Status.Should().Be(ProcessingStatus.New);
+        _store.Results[first.Id].Mark.Should().Be(UserMark.NotInvoice);
+        _rules.Rules.Should().BeEmpty();
     }
 
     [Fact]
@@ -189,17 +190,17 @@ public class NotInvoiceTests
         var first = Add(Newsletter, "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate);
         var second = Add(Newsletter2, "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate);
         var abo = Add(Abo, "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate);
-        var rule = (await MarkHandler().HandleAsync(new MarkNotInvoice.Command(first.Id, new(Sender: Newsletter.Sender)), default)).Rule!;
+        var rule = (await MarkHandler().HandleAsync(new MarkNotInvoice.Command(first.Id, new(Sender: Newsletter.Sender)), TestContext.Current.CancellationToken)).Rule!;
 
         var result = await new UpdateRule.Handler(_rules, _store, NullLogger<UpdateRule.Handler>.Instance)
-            .HandleAsync(new UpdateRule.Command(rule.Id, Sender: "abo@spiegel.de"), default);
+            .HandleAsync(new UpdateRule.Command(rule.Id, Sender: "abo@spiegel.de"), TestContext.Current.CancellationToken);
 
-        Assert.Equal(rule.Id, Assert.Single(_rules.Rules).Id);
-        Assert.Equal("abo@spiegel.de", _rules.Rules[0].Sender);
-        Assert.Equal((1, 1), (result.Reset, result.Marked));
-        Assert.Equal(ProcessingStatus.New, _store.Results[second.Id].Status);
-        Assert.Equal(ProcessingStatus.NotInvoice, _store.Results[abo.Id].Status);
-        Assert.Equal(UserMark.NotInvoice, _store.Results[first.Id].Mark); // marked by hand, stays
+        _rules.Rules.Should().ContainSingle().Subject.Id.Should().Be(rule.Id);
+        _rules.Rules[0].Sender.Should().Be("abo@spiegel.de");
+        (result.Reset, result.Marked).Should().Be((1, 1));
+        _store.Results[second.Id].Status.Should().Be(ProcessingStatus.New);
+        _store.Results[abo.Id].Status.Should().Be(ProcessingStatus.NotInvoice);
+        _store.Results[first.Id].Mark.Should().Be(UserMark.NotInvoice); // marked by hand, stays
     }
 
     [Fact]
@@ -209,11 +210,11 @@ public class NotInvoiceTests
         var abo = Add(Abo, "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate);
 
         var result = await new AddRule.Handler(_rules, _store, NullLogger<AddRule.Handler>.Instance)
-            .HandleAsync(new AddRule.Command(SenderDomain: "angebote.spiegel.de"), default);
+            .HandleAsync(new AddRule.Command(SenderDomain: "angebote.spiegel.de"), TestContext.Current.CancellationToken);
 
-        Assert.Equal(1, result.Marked);
-        Assert.Equal(ProcessingStatus.NotInvoice, _store.Results[newsletter.Id].Status);
-        Assert.Equal(ProcessingStatus.NeedsTemplate, _store.Results[abo.Id].Status);
+        result.Marked.Should().Be(1);
+        _store.Results[newsletter.Id].Status.Should().Be(ProcessingStatus.NotInvoice);
+        _store.Results[abo.Id].Status.Should().Be(ProcessingStatus.NeedsTemplate);
     }
 
     [Fact]
@@ -221,8 +222,9 @@ public class NotInvoiceTests
     {
         _rules.Rules.Add(new NotInvoiceRule("spiegel", null, "spiegel.de", null, DateTimeOffset.UtcNow, null));
 
-        await Assert.ThrowsAsync<ArgumentException>(() => new UpdateRule.Handler(_rules, _store, NullLogger<UpdateRule.Handler>.Instance)
-            .HandleAsync(new UpdateRule.Command("spiegel", SenderDomain: " "), default));
+        var act = () => new UpdateRule.Handler(_rules, _store, NullLogger<UpdateRule.Handler>.Instance)
+            .HandleAsync(new UpdateRule.Command("spiegel", SenderDomain: " "), TestContext.Current.CancellationToken);
+        await act.Should().ThrowExactlyAsync<ArgumentException>();
     }
 
     private sealed class MemoryStore : IDocumentStore

@@ -57,38 +57,38 @@ public class EInvoiceXmlReaderTests
     [Fact]
     public void Reads_xml_with_a_leading_byte_order_mark()
     {
-        Assert.True(EInvoiceXmlReader.TryRead("\uFEFF" + Cii, out var inv));
-        Assert.Equal("471102", inv.InvoiceNumber);
+        EInvoiceXmlReader.TryRead("\uFEFF" + Cii, out var inv).Should().BeTrue();
+        inv.InvoiceNumber.Should().Be("471102");
     }
 
     [Fact]
     public void Reads_cii_zugferd_facturx()
     {
-        Assert.True(EInvoiceXmlReader.TryRead(Cii, out var inv));
-        Assert.Equal("Lieferant GmbH", inv.VendorName);
-        Assert.Equal("471102", inv.InvoiceNumber);
-        Assert.Equal(new DateOnly(2026, 11, 5), inv.InvoiceDate);
-        Assert.Equal(new DateOnly(2026, 12, 5), inv.DueDate);
-        Assert.Equal(473.00m, inv.NetAmount);
-        Assert.Equal(56.87m, inv.TaxAmount);
-        Assert.Equal(529.87m, inv.GrossAmount);
-        Assert.Equal("EUR", inv.Currency);
-        Assert.Equal("GE2020211", inv.CustomerNumber);
-        Assert.Equal("e-invoice:cii", inv.Origin);
+        EInvoiceXmlReader.TryRead(Cii, out var inv).Should().BeTrue();
+        inv.VendorName.Should().Be("Lieferant GmbH");
+        inv.InvoiceNumber.Should().Be("471102");
+        inv.InvoiceDate.Should().Be(new DateOnly(2026, 11, 5));
+        inv.DueDate.Should().Be(new DateOnly(2026, 12, 5));
+        inv.NetAmount.Should().Be(473.00m);
+        inv.TaxAmount.Should().Be(56.87m);
+        inv.GrossAmount.Should().Be(529.87m);
+        inv.Currency.Should().Be("EUR");
+        inv.CustomerNumber.Should().Be("GE2020211");
+        inv.Origin.Should().Be("e-invoice:cii");
     }
 
     [Fact]
     public void Reads_ubl_xrechnung()
     {
-        Assert.True(EInvoiceXmlReader.TryRead(Ubl, out var inv));
-        Assert.Equal("Stadtwerke Muster", inv.VendorName);
-        Assert.Equal("RE-9001", inv.InvoiceNumber);
-        Assert.Equal(new DateOnly(2026, 10, 1), inv.InvoiceDate);
-        Assert.Equal(new DateOnly(2026, 10, 31), inv.DueDate);
-        Assert.Equal(100.00m, inv.NetAmount);
-        Assert.Equal(19.00m, inv.TaxAmount);
-        Assert.Equal(119.00m, inv.GrossAmount);
-        Assert.Equal("e-invoice:ubl", inv.Origin);
+        EInvoiceXmlReader.TryRead(Ubl, out var inv).Should().BeTrue();
+        inv.VendorName.Should().Be("Stadtwerke Muster");
+        inv.InvoiceNumber.Should().Be("RE-9001");
+        inv.InvoiceDate.Should().Be(new DateOnly(2026, 10, 1));
+        inv.DueDate.Should().Be(new DateOnly(2026, 10, 31));
+        inv.NetAmount.Should().Be(100.00m);
+        inv.TaxAmount.Should().Be(19.00m);
+        inv.GrossAmount.Should().Be(119.00m);
+        inv.Origin.Should().Be("e-invoice:ubl");
     }
 
     [Theory]
@@ -96,5 +96,5 @@ public class EInvoiceXmlReaderTests
     [InlineData("not xml at all")]
     [InlineData("<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><x>&e;</x>")]
     public void Rejects_other_documents(string xml) =>
-        Assert.False(EInvoiceXmlReader.TryRead(xml, out _));
+        EInvoiceXmlReader.TryRead(xml, out _).Should().BeFalse();
 }

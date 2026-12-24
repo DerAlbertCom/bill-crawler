@@ -14,12 +14,12 @@ public class EasyParkCrawlerTests
 
         var link = EasyParkCrawler.FindReceiptLink(html);
 
-        Assert.NotNull(link);
-        Assert.Equal("1882204062", link.InvoiceId);
-        Assert.Equal("https://epic-api.easyparksystem.net/rest/resources/billinginfos/1882204062/43cfb30a-6240-4ae4-b596-63a0fc323378/receipt.pdf", link.Url.ToString());
+        link.Should().NotBeNull();
+        link.InvoiceId.Should().Be("1882204062");
+        link.Url.ToString().Should().Be("https://epic-api.easyparksystem.net/rest/resources/billinginfos/1882204062/43cfb30a-6240-4ae4-b596-63a0fc323378/receipt.pdf");
     }
 
     [Fact]
     public void A_mail_without_receipt_link_gives_none() =>
-        Assert.Null(EasyParkCrawler.FindReceiptLink("""<a href="https://legals.easyparksystem.net/DE/tc/de/terms_de_de.pdf">AGB</a>"""));
+        EasyParkCrawler.FindReceiptLink("""<a href="https://legals.easyparksystem.net/DE/tc/de/terms_de_de.pdf">AGB</a>""").Should().BeNull();
 }

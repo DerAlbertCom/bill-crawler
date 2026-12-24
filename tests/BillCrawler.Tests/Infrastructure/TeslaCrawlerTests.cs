@@ -25,15 +25,15 @@ public class TeslaCrawlerTests
     {
         var invoices = TeslaCrawler.ParseInvoices(JsonNode.Parse(Documents)!);
 
-        Assert.Equal(["inv-dec", "inv-nov"], invoices.Select(i => i.Id));
-        Assert.Equal(new DateTimeOffset(2026, 12, 17, 12, 57, 14, TimeSpan.FromHours(1)), invoices[0].Date);
+        invoices.Select(i => i.Id).Should().Equal("inv-dec", "inv-nov");
+        invoices[0].Date.Should().Be(new DateTimeOffset(2026, 12, 17, 12, 57, 14, TimeSpan.FromHours(1)));
     }
 
     [Fact]
     public void Takes_the_reservation_number_of_each_car()
     {
         var json = JsonNode.Parse("""{"data":{"vehicleList":[{"vin":"V1","rn":"RN1"},{"vin":"V2","rn":"RN2"},{"vin":"V3"}]}}""")!;
-        Assert.Equal(["RN1", "RN2"], TeslaCrawler.ParseReservationNumbers(json));
+        TeslaCrawler.ParseReservationNumbers(json).Should().Equal("RN1", "RN2");
     }
 
     [Theory]
@@ -41,7 +41,7 @@ public class TeslaCrawlerTests
     [InlineData("attachment; filename=\"a.pdf\"", "a.pdf")]
     [InlineData(null, null)]
     public void Reads_the_file_name(string? disposition, string? expected) =>
-        Assert.Equal(expected, TeslaCrawler.FileNameFrom(disposition));
+        TeslaCrawler.FileNameFrom(disposition).Should().Be(expected);
 
     [Fact]
     public void Finds_the_download_button_of_the_export_mail()
@@ -51,31 +51,31 @@ public class TeslaCrawlerTests
             <a href="https://link.tesla.com/ls/click?upn=u001.download&amp;x=1" class="cta"><span>Herunterladen</span></a>
             <a href="https://link.tesla.com/ls/click?upn=u001.privacy">Datenschutz u. Rechtsgrundlagen</a>
             """;
-        Assert.Equal("https://link.tesla.com/ls/click?upn=u001.download&x=1", TeslaCrawler.FindDownloadLink(html)?.ToString());
-        Assert.Null(TeslaCrawler.FindDownloadLink("<a href=\"https://x\">Datenschutz</a>"));
+        (TeslaCrawler.FindDownloadLink(html)?.ToString()).Should().Be("https://link.tesla.com/ls/click?upn=u001.download&x=1");
+        TeslaCrawler.FindDownloadLink("<a href=\"https://x\">Datenschutz</a>").Should().BeNull();
     }
 
     [Fact]
     public void Reads_the_document_id_of_the_charging_page() =>
-        Assert.Equal("9d29ede2-7f7e-4165-9482-fb326bb5a880", TeslaCrawler.DocumentIdFrom(new Uri(
-            "https://www.tesla.com/teslaaccount/invoices/charging/9d29ede2-7f7e-4165-9482-fb326bb5a880?redirect=no&utm_campaign=supercharger_receipts")));
+        TeslaCrawler.DocumentIdFrom(new Uri(
+            "https://www.tesla.com/teslaaccount/invoices/charging/9d29ede2-7f7e-4165-9482-fb326bb5a880?redirect=no&utm_campaign=supercharger_receipts")).Should().Be("9d29ede2-7f7e-4165-9482-fb326bb5a880");
 
     [Fact]
     public void Recognises_the_export_mail()
     {
         SourceInfo Mail(string subject) => new("mail", "m", "noreply@tesla.com", subject, DateTimeOffset.UtcNow);
-        Assert.True(TeslaCrawler.IsChargingExportMail(Mail("Ihre Ladegebühr-Abrechnungen sind abrufbereit")));
-        Assert.False(TeslaCrawler.IsChargingExportMail(Mail("Ihr Tesla Assisted Driving-Abonnement ist bestätigt")));
-        Assert.False(TeslaCrawler.IsChargingExportMail(new SourceInfo("mail", "m", "x@other.com", "Ihre Ladegebühr-Abrechnungen sind abrufbereit", null)));
+        TeslaCrawler.IsChargingExportMail(Mail("Ihre Ladegebühr-Abrechnungen sind abrufbereit")).Should().BeTrue();
+        TeslaCrawler.IsChargingExportMail(Mail("Ihr Tesla Assisted Driving-Abonnement ist bestätigt")).Should().BeFalse();
+        TeslaCrawler.IsChargingExportMail(new SourceInfo("mail", "m", "x@other.com", "Ihre Ladegebühr-Abrechnungen sind abrufbereit", null)).Should().BeFalse();
     }
 
     [Fact]
     public void Reads_the_invoice_date_from_the_pdf_text()
     {
         var text = "Rechnungsnummer 4031P0018643657 Rechnungsdatum 2026/05/29 Referenznummer e00f";
-        Assert.Equal(new DateTimeOffset(2026, 5, 29, 0, 0, 0, TimeSpan.FromHours(2)), TeslaCrawler.InvoiceDateFromText(text));
-        Assert.Equal(new DateTimeOffset(2026, 1, 3, 0, 0, 0, TimeSpan.FromHours(1)), TeslaCrawler.InvoiceDateFromText("Invoice Date2026/01/03"));
-        Assert.Null(TeslaCrawler.InvoiceDateFromText("no date here"));
+        TeslaCrawler.InvoiceDateFromText(text).Should().Be(new DateTimeOffset(2026, 5, 29, 0, 0, 0, TimeSpan.FromHours(2)));
+        TeslaCrawler.InvoiceDateFromText("Invoice Date2026/01/03").Should().Be(new DateTimeOffset(2026, 1, 3, 0, 0, 0, TimeSpan.FromHours(1)));
+        TeslaCrawler.InvoiceDateFromText("no date here").Should().BeNull();
     }
 
     [Fact]
@@ -94,10 +94,10 @@ public class TeslaCrawlerTests
 
         var invoices = TeslaCrawler.ReadChargingZip(buffer.ToArray());
 
-        Assert.Equal(["session-a", "session-b"], invoices.Select(i => i.SessionId));
-        Assert.Equal("4031P1_DE-DE.pdf", invoices[0].FileName);
-        Assert.Null(invoices[0].Date); // unreadable PDF: the crawler falls back to the mail date
-        Assert.StartsWith("%PDF", Encoding.ASCII.GetString(invoices[0].Content));
+        invoices.Select(i => i.SessionId).Should().Equal("session-a", "session-b");
+        invoices[0].FileName.Should().Be("4031P1_DE-DE.pdf");
+        invoices[0].Date.Should().BeNull(); // unreadable PDF: the crawler falls back to the mail date
+        Encoding.ASCII.GetString(invoices[0].Content).Should().StartWith("%PDF");
     }
 
     [Theory]
@@ -105,7 +105,7 @@ public class TeslaCrawlerTests
     public void The_user_agent_is_a_desktop_chrome(string version, string end)
     {
         var agent = PlaywrightPortalRunner.UserAgent(version);
-        Assert.EndsWith(end, agent);
-        Assert.DoesNotContain("Headless", agent);
+        agent.Should().EndWith(end);
+        agent.Should().NotContain("Headless");
     }
 }

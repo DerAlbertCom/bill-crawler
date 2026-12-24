@@ -17,11 +17,11 @@ public class SearchDocumentsTests
             File("b", "message.mail.html", DocumentKind.MailBody, ProcessingStatus.NeedsTemplate),
         ]).ToList();
 
-        Assert.Equal(["a", "b"], groups.Select(g => g.Id));
-        Assert.Equal(["Rechnung.pdf", "Rechnung.xml", "message.mail.html"], groups[0].Documents.Select(d => d.FileName));
-        Assert.Equal(ProcessingStatus.Parsed, groups[0].Status);
-        Assert.Equal("EInvoiceXml-20.17", groups[0].Invoice?.InvoiceNumber);
-        Assert.Equal(ProcessingStatus.NeedsTemplate, groups[1].Status);
+        groups.Select(g => g.Id).Should().Equal("a", "b");
+        groups[0].Documents.Select(d => d.FileName).Should().Equal("Rechnung.pdf", "Rechnung.xml", "message.mail.html");
+        groups[0].Status.Should().Be(ProcessingStatus.Parsed);
+        (groups[0].Invoice?.InvoiceNumber).Should().Be("EInvoiceXml-20.17");
+        groups[1].Status.Should().Be(ProcessingStatus.NeedsTemplate);
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public class SearchDocumentsTests
             File("a", "Invoice.pdf", DocumentKind.Pdf, ProcessingStatus.Parsed, 5),
         ]).Single();
 
-        Assert.Equal("Invoice.pdf", group.Documents[0].FileName);
+        group.Documents[0].FileName.Should().Be("Invoice.pdf");
     }
 
     [Fact]
@@ -43,8 +43,8 @@ public class SearchDocumentsTests
             File("n", "Angebot.pdf", DocumentKind.Pdf, ProcessingStatus.NotInvoice) with { RuleId = "domain-spiegel-de" },
         ]).Single();
 
-        Assert.Equal(ProcessingStatus.NotInvoice, group.Status);
-        Assert.Equal("domain-spiegel-de", group.RuleId);
+        group.Status.Should().Be(ProcessingStatus.NotInvoice);
+        group.RuleId.Should().Be("domain-spiegel-de");
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class SearchDocumentsTests
             File("p", "Rechnung.xml", DocumentKind.EInvoiceXml, ProcessingStatus.Parsed, 10),
         ]).Single();
 
-        Assert.Equal(ProcessingStatus.Parsed, group.Status);
+        group.Status.Should().Be(ProcessingStatus.Parsed);
     }
 
     [Fact]
@@ -70,12 +70,12 @@ public class SearchDocumentsTests
 
         var result = await new SearchDocuments.Handler(store).HandleAsync(new SearchDocuments.Query(Page: 2, PageSize: 2), CancellationToken.None);
 
-        Assert.Equal(5, result.Total); // the newsletter only shows under its own status
-        Assert.Equal(["mail:m2", "mail:m1"], result.Items.Select(g => g.Id));
-        Assert.Equal(2, result.Items[0].Documents.Count);
-        Assert.Contains(new SearchDocuments.StatusCount(ProcessingStatus.NotInvoice, 1), result.StatusCounts);
-        Assert.Contains(new SearchDocuments.StatusCount(ProcessingStatus.Parsed, 5), result.StatusCounts);
-        Assert.Equal([new SearchDocuments.Amount("EUR", 50m)], result.Totals);
+        result.Total.Should().Be(5); // the newsletter only shows under its own status
+        result.Items.Select(g => g.Id).Should().Equal("mail:m2", "mail:m1");
+        result.Items[0].Documents.Count.Should().Be(2);
+        result.StatusCounts.Should().Contain(new SearchDocuments.StatusCount(ProcessingStatus.NotInvoice, 1));
+        result.StatusCounts.Should().Contain(new SearchDocuments.StatusCount(ProcessingStatus.Parsed, 5));
+        result.Totals.Should().Equal(new SearchDocuments.Amount("EUR", 50m));
     }
 
     [Fact]
@@ -88,16 +88,16 @@ public class SearchDocumentsTests
         var handler = new SearchDocuments.Handler(store);
 
         var words = await handler.HandleAsync(new SearchDocuments.Query("telekom dezember"), CancellationToken.None);
-        Assert.Equal(["mail:a"], words.Items.Select(g => g.Id));
+        words.Items.Select(g => g.Id).Should().Equal("mail:a");
 
         var amount = await handler.HandleAsync(new SearchDocuments.Query("39,95"), CancellationToken.None);
-        Assert.Equal(2, amount.Total);
+        amount.Total.Should().Be(2);
 
         var status = await handler.HandleAsync(new SearchDocuments.Query(Status: ProcessingStatus.NotInvoice), CancellationToken.None);
-        Assert.Equal(["mail:c"], status.Items.Select(g => g.Id));
+        status.Items.Select(g => g.Id).Should().Equal("mail:c");
 
         var recent = await handler.HandleAsync(new SearchDocuments.Query(From: Day.AddDays(-7)), CancellationToken.None);
-        Assert.Equal(["mail:a"], recent.Items.Select(g => g.Id));
+        recent.Items.Select(g => g.Id).Should().Equal("mail:a");
     }
 
     [Fact]
@@ -110,15 +110,15 @@ public class SearchDocumentsTests
 
         var result = await handler.HandleAsync(new SearchDocuments.Query(), CancellationToken.None);
 
-        var entry = Assert.Single(result.Items);
-        Assert.Equal("mail:paddle", entry.Id);
-        Assert.Equal("help@paddle.com", entry.Sender);
-        Assert.Equal(["Paddle_1.pdf", "message.mail.html", "message.mail.html"], entry.Documents.Select(d => d.FileName));
-        Assert.Equal("mail:paypal", entry.Documents[2].JoinedFrom);
-        Assert.Equal([new SearchDocuments.Amount("EUR", 65.55m)], result.Totals);
+        var entry = result.Items.Should().ContainSingle().Subject;
+        entry.Id.Should().Be("mail:paddle");
+        entry.Sender.Should().Be("help@paddle.com");
+        entry.Documents.Select(d => d.FileName).Should().Equal("Paddle_1.pdf", "message.mail.html", "message.mail.html");
+        entry.Documents[2].JoinedFrom.Should().Be("mail:paypal");
+        result.Totals.Should().Equal(new SearchDocuments.Amount("EUR", 65.55m));
 
         var byReceipt = await handler.HandleAsync(new SearchDocuments.Query("paypal"), CancellationToken.None);
-        Assert.Equal(["mail:paddle"], byReceipt.Items.Select(g => g.Id));
+        byReceipt.Items.Select(g => g.Id).Should().Equal("mail:paddle");
     }
 
     private static SearchDocuments.Item File(string group, string fileName, DocumentKind kind, ProcessingStatus status, decimal? gross = null) =>

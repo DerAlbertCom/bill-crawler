@@ -16,10 +16,10 @@ public class AddCollectRuleTests
         var rule = await handler.HandleAsync(new AddCollectRule.Command(SenderDomain: "@q-park.com ", SubjectContains: "Übersicht der Parkvorgänge",
             DocumentType: DocumentType.Statement), CancellationToken.None);
 
-        Assert.Equal("q-park.com", rule.SenderDomain);
-        Assert.Same(rule, Assert.Single(store.Rules));
-        Assert.True(rule.Matches(new SourceInfo("mail", "1", "noreply@mail.q-park.com", "Q-Park Übersicht der Parkvorgänge November 2026", null)));
-        Assert.False(rule.Matches(new SourceInfo("mail", "2", "noreply@q-park.com", "Q-Park Newsletter", null)));
+        rule.SenderDomain.Should().Be("q-park.com");
+        store.Rules.Should().ContainSingle().Subject.Should().BeSameAs(rule);
+        rule.Matches(new SourceInfo("mail", "1", "noreply@mail.q-park.com", "Q-Park Übersicht der Parkvorgänge November 2026", null)).Should().BeTrue();
+        rule.Matches(new SourceInfo("mail", "2", "noreply@q-park.com", "Q-Park Newsletter", null)).Should().BeFalse();
     }
 
     [Fact]
@@ -27,8 +27,9 @@ public class AddCollectRuleTests
     {
         var handler = new AddCollectRule.Handler(new MemoryRules(), NullLogger<AddCollectRule.Handler>.Instance);
 
-        await Assert.ThrowsAsync<ArgumentException>(() =>
-            handler.HandleAsync(new AddCollectRule.Command(SubjectContains: "Übersicht"), CancellationToken.None));
+        var act = () =>
+            handler.HandleAsync(new AddCollectRule.Command(SubjectContains: "Übersicht"), CancellationToken.None);
+        await act.Should().ThrowExactlyAsync<ArgumentException>();
     }
 
     private sealed class MemoryRules : ICollectRuleStore
