@@ -9,6 +9,7 @@ namespace BillCrawler.Core.Shared.Storage;
 /// <remarks>
 /// A pair needs the same gross amount and currency, invoice dates at most <see cref="MaxDaysApart"/> days apart, and a
 /// word of the receipt's merchant name (<c>Paddle.net</c> → <c>paddle</c>) in the invoice's sender domain or vendor name.
+/// Brands paid under another name (YouTube as Google) are in <see cref="PaidAs"/>.
 /// </remarks>
 public static partial class PaymentReceiptMatcher
 {
@@ -22,6 +23,12 @@ public static partial class PaymentReceiptMatcher
     {
         "com", "net", "org", "www", "de", "co", "uk", "io", "app", "gmbh", "ltd", "inc", "llc", "ag", "kg", "ug", "mbh",
         "limited", "market", "store", "shop", "the", "und", "and", "europe", "eu", "online", "services", "payments",
+    };
+
+    /// <summary>Brands whose payments go to another merchant name: PayPal shows a YouTube payment as "Google".</summary>
+    private static readonly Dictionary<string, string> PaidAs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["youtube"] = "google",
     };
 
     /// <summary>One stored item with the invoice parsed from it.</summary>
@@ -74,6 +81,7 @@ public static partial class PaymentReceiptMatcher
         var sender = invoice.Source.Sender ?? "";
         var domain = sender.LastIndexOf('@') is var at and >= 0 ? sender[(at + 1)..] : "";
         var names = MerchantWords(domain).Concat(MerchantWords(invoice.Invoice.VendorName)).ToHashSet();
+        names.UnionWith(names.Where(PaidAs.ContainsKey).Select(n => PaidAs[n]).ToList());
         return words.Any(names.Contains);
     }
 

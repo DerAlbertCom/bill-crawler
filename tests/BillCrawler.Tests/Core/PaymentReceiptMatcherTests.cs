@@ -19,6 +19,18 @@ public class PaymentReceiptMatcherTests
     }
 
     [Theory]
+    [InlineData("YouTube", "Google", true)]
+    [InlineData("Google Commerce Limited", "Google", true)]
+    [InlineData("YouTube", "Paddle.net", false)]
+    public void Joins_a_PayPal_receipt_for_Google_into_the_YouTube_invoice(string vendor, string paidTo, bool joined)
+    {
+        var youtube = Entry("yt", "portal@youtube.com", vendor, 7.99m, "EUR", Day);
+        var paypal = Entry("paypal", "service@paypal.de", paidTo, 7.99m, "EUR", Day.AddHours(10));
+
+        PaymentReceiptMatcher.Match([youtube, paypal]).Should().HaveCount(joined ? 1 : 0);
+    }
+
+    [Theory]
     [InlineData(65.56, "USD", 0, "help@paddle.com")] // other amount
     [InlineData(65.55, "EUR", 0, "help@paddle.com")] // other currency
     [InlineData(65.55, "USD", 5, "help@paddle.com")] // too far apart
