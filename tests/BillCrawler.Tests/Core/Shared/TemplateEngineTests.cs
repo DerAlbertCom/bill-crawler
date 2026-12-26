@@ -125,6 +125,11 @@ public class TemplateEngineTests
     [InlineData("-12,00", "de-DE", "-12.00")]
     [InlineData("12,00-", "de-DE", "-12.00")]
     [InlineData("EUR 1,234.56", "en-US", "1234.56")]
+    [InlineData("(32.45)", "en-US", "-32.45")]
+    [InlineData("EUR (1,234.56)", "en-US", "-1234.56")]
+    [InlineData("(12,00 €)", "de-DE", "-12.00")]
+    [InlineData("4.77 (incl VAT)", "en-US", "4.77")]
+    [InlineData("(VAT included) 4.77", "en-US", "4.77")]
     public void TryParseAmount_handles_cultures_and_signs(string raw, string culture, string expected)
     {
         TemplateEngine.TryParseAmount(raw, CultureInfo.GetCultureInfo(culture), out var amount).Should().BeTrue();
