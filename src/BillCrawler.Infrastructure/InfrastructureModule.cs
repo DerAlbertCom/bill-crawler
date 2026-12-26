@@ -1,10 +1,12 @@
 using BillCrawler.Core.Features.Mail;
 using BillCrawler.Core.Shared.Classification;
+using BillCrawler.Core.Shared.Pdf;
 using BillCrawler.Core.Shared.Storage;
 using BillCrawler.Core.Shared.Templates;
 using BillCrawler.Core.Shared.Text;
 using BillCrawler.Infrastructure.Ai;
 using BillCrawler.Infrastructure.Mail;
+using BillCrawler.Infrastructure.Pdf;
 using BillCrawler.Infrastructure.Portals;
 using BillCrawler.Infrastructure.Portals.BipAndGo;
 using BillCrawler.Infrastructure.Portals.Congstar;
@@ -38,6 +40,7 @@ public static class InfrastructureModule
         services.AddSingleton<IMailFetchStateStore, FileSystemMailFetchStateStore>();
         services.AddSingleton<IMailFetchLock, FileSystemMailFetchLock>();
         services.AddSingleton<ITextExtractor, PdfHtmlTextExtractor>();
+        services.AddSingleton<IHtmlPdfPrinter, PlaywrightHtmlPdfPrinter>();
 
         services.Configure<GraphMailOptions>(configuration.GetSection(GraphMailOptions.SectionName));
         services.AddSingleton<GraphMailboxClient>();

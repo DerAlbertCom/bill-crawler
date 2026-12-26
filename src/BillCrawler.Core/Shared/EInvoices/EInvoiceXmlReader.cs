@@ -24,6 +24,15 @@ public static class EInvoiceXmlReader
     public static bool TryRead(string xml, out InvoiceData invoice)
     {
         invoice = null!;
+        if (Load(xml) is not { } root)
+            return false;
+        invoice = root.Name == Rsm + "CrossIndustryInvoice" ? ReadCii(root) : ReadUbl(root);
+        return true;
+    }
+
+    /// <summary>The root element of a CII or UBL invoice; null for anything else.</summary>
+    internal static XElement? Load(string xml)
+    {
         XDocument doc;
         try
         {
@@ -34,23 +43,14 @@ public static class EInvoiceXmlReader
         }
         catch (XmlException)
         {
-            return false;
+            return null;
         }
 
-        var root = doc.Root;
-        if (root is null)
-            return false;
-        if (root.Name == Rsm + "CrossIndustryInvoice")
-        {
-            invoice = ReadCii(root);
-            return true;
-        }
-        if (root.Name.LocalName is "Invoice" or "CreditNote" && root.Name.NamespaceName.StartsWith("urn:oasis:names:specification:ubl:schema:xsd:", StringComparison.Ordinal))
-        {
-            invoice = ReadUbl(root);
-            return true;
-        }
-        return false;
+        return doc.Root is { } root
+               && (root.Name == Rsm + "CrossIndustryInvoice"
+                   || (root.Name.LocalName is "Invoice" or "CreditNote" && root.Name.NamespaceName.StartsWith("urn:oasis:names:specification:ubl:schema:xsd:", StringComparison.Ordinal)))
+            ? root
+            : null;
     }
 
     private static InvoiceData ReadCii(XElement root)
