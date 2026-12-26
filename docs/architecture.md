@@ -143,7 +143,9 @@ Rules:
      (`PlaywrightPortalRunner.RunForMailsAsync`, phase `portals` of the API's fetch job, and after `mail fetch` in
      the CLI), only for mails from the portal's vendor domain. A failing portal is logged and does not fail the fetch.
    - **Portals with login run manually, for now.** Portal runs are started on demand (Portals page or `portals run`), separate from
-     the mail fetch. The documents page only shows a hint when a vendor's mail has no invoice file yet. Running the
+     the mail fetch. The documents page only shows a hint when a vendor's mail has no invoice file yet. Mails that
+     no run can add a file to do not count: all mails of a portal with `FilesUnderVendorMails = false` (Tesla, Spiegel,
+     KStA), and a second mail linking an invoice that is already stored (EasyPark). Running the
      portals after a mail fetch or on a schedule may come later (see open points); `PortalJobs` can be started from
      there.
 

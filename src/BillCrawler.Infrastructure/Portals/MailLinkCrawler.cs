@@ -25,6 +25,8 @@ public abstract class MailLinkCrawler(IDocumentStore store, ILogger logger) : IP
     /// <summary>The invoice link in a mail body of this vendor; null when the mail has none.</summary>
     protected abstract InvoiceLink? FindLink(string mailHtml);
 
+    public string? LinkedInvoiceId(string mailHtml) => FindLink(mailHtml)?.InvoiceId;
+
     /// <summary>Fetches the invoice behind <paramref name="link"/> as a PDF; null (after logging why) when there is none.</summary>
     protected abstract Task<PortalDownload?> FetchAsync(IPage page, InvoiceLink link, SourceInfo mail, CancellationToken ct);
 

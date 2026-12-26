@@ -32,7 +32,7 @@ public sealed record PortalJobStatus(
 
 /// <param name="NeedsLogin">False when the portal's invoices open without an account (links in the vendor's mails).</param>
 /// <param name="MailsWithoutInvoice">Stored mails from the vendor (last year) without an invoice file and not marked
-/// "not an invoice": the invoice is still on the portal.</param>
+/// "not an invoice": the invoice is still on the portal. Always 0 for portals that store invoices apart from mails.</param>
 /// <param name="OldestMailWithoutInvoice">Received date of the oldest of them, to fetch from.</param>
 public sealed record PortalInfo(
     string Name,
@@ -80,7 +80,7 @@ public sealed class PortalJobs(
         foreach (var portal in runner.Portals)
         {
             var pending = new List<SourceInfo>();
-            foreach (var mail in NotificationMailMatcher.MailsWithoutInvoiceFile(recent, runner.VendorDomain(portal)))
+            foreach (var mail in await runner.MailsWaitingForInvoiceAsync(portal, recent, ct))
             {
                 var files = recent.Where(d => SourceInfo.GroupIdOf(d.Source) == SourceInfo.GroupIdOf(mail));
                 var marked = false;
