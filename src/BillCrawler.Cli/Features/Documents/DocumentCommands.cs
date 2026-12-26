@@ -61,7 +61,7 @@ public sealed class ExportDocumentsCommand : ICliCommand
     {
         var year = new Argument<int>("year") { Description = "Calendar year of the invoice dates." };
         var output = new Option<DirectoryInfo>("--output", "-o") { Description = "Folder to write to; gets {year}/{month}/{vendor}-{date}-{invoice no.}.pdf.", Required = true };
-        var vendorFirst = new Option<bool>("--vendor-first") { Description = "A folder per vendor: {vendor}/{vendor}-{date}-{invoice no.}.pdf." };
+        var vendorFirst = new Option<bool>("--vendor-first") { Description = "Folders by vendor: {vendor}/{year}/{vendor}-{date}-{invoice no.}.pdf." };
         var overwrite = new Option<bool>("--overwrite") { Description = "Write files again that are already there." };
         var noImages = new Option<bool>("--no-images") { Description = "Don't load images from the web when printing HTML invoices; their servers then don't learn about it." };
         var command = new Command("export", "Export the invoices of a year as PDF: the original PDF, or the mail or XML made into one.") { year, output, vendorFirst, overwrite, noImages };
@@ -70,7 +70,9 @@ public sealed class ExportDocumentsCommand : ICliCommand
             var folder = parse.GetValue(output)!.FullName;
             var result = await services.GetRequiredService<Export.Handler>().HandleAsync(
                 new Export.Command(parse.GetValue(year), folder, parse.GetValue(overwrite), !parse.GetValue(noImages), parse.GetValue(vendorFirst)), ct);
-            Console.WriteLine($"{result.Copied + result.Printed + result.FromXml} invoice(s) written to {folder}: {result.Copied} original PDF, {result.Printed} made from HTML, {result.FromXml} XML with a PDF.");
+            Console.WriteLine($"{result.Copied + result.Printed + result.FromXml} invoice(s) written to {folder}: {result.Copied} original PDF, {result.Printed} made from HTML, {result.FromXml} for an XML without one.");
+            if (result.XmlFiles > 0)
+                Console.WriteLine($"{result.XmlFiles} e-invoice XML file(s) written next to their PDF.");
             if (result.Existing > 0)
                 Console.WriteLine($"{result.Existing} already there and kept (--overwrite writes them again).");
             if (result.Duplicates > 0)

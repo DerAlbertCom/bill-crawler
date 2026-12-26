@@ -32,9 +32,10 @@ All data (documents, templates, mailbox sign-in) lives in one folder shared by C
 
 `documents export` takes the year from the invoice date and writes
 `{year}/{month}/{vendor}-{year}-{month}-{day}-{invoice no.}.pdf`, or with `--vendor-first`
-`{vendor}/{vendor}-{year}-{month}-{day}-{invoice no.}.pdf`, with names that are valid on Windows, macOS and Linux
+`{vendor}/{year}/{vendor}-{year}-{month}-{day}-{invoice no.}.pdf`, with names that are valid on Windows, macOS and Linux
 (`NoNumber` without an invoice number, `-2` for a different file of the same name). It copies the original PDF; an invoice
-that only exists as a mail is printed to PDF, loading its images from the web unless `--no-images` is given. An e-invoice that only
+that only exists as a mail is printed to PDF, loading its images from the web unless `--no-images` is given. An e-invoice XML
+delivered next to the PDF is copied too; one inside the PDF stays there. An e-invoice that only
 exists as XML is exported as XML and PDF: the PDF inside the XML, or a plain invoice page made from its data. Documents
 that were not parsed are left out. A second run keeps existing files; `--overwrite` writes them again.
 

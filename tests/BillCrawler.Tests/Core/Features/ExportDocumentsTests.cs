@@ -30,11 +30,11 @@ public sealed class ExportDocumentsTests : IDisposable
         ExportFileName.For(Invoice(vendor, number)).Should().Be(expected);
 
     [Theory]
-    [InlineData("Tesla", "Tesla/Tesla-2026-05-09-1.pdf")]
-    [InlineData("Ensemble e. V.", "Ensemble e. V/Ensemble e. V.-2026-05-09-1.pdf")]
-    [InlineData("CON", "_CON/_CON-2026-05-09-1.pdf")]
-    [InlineData("../x", "_x/_x-2026-05-09-1.pdf")]
-    [InlineData(null, "Unknown/Unknown-2026-05-09-1.pdf")]
+    [InlineData("Tesla", "Tesla/2026/Tesla-2026-05-09-1.pdf")]
+    [InlineData("Ensemble e. V.", "Ensemble e. V/2026/Ensemble e. V.-2026-05-09-1.pdf")]
+    [InlineData("CON", "_CON/2026/_CON-2026-05-09-1.pdf")]
+    [InlineData("../x", "_x/2026/_x-2026-05-09-1.pdf")]
+    [InlineData(null, "Unknown/2026/Unknown-2026-05-09-1.pdf")]
     public void Vendor_first_makes_a_folder_per_vendor(string? vendor, string expected) =>
         ExportFileName.For(Invoice(vendor, "1"), vendorFirst: true).Should().Be(expected);
 
@@ -61,7 +61,7 @@ public sealed class ExportDocumentsTests : IDisposable
 
         var result = await Run();
 
-        result.Should().BeEquivalentTo(new ExportDocuments.Result(1, 1, 0, 0, 0, []));
+        result.Should().BeEquivalentTo(new ExportDocuments.Result(1, 1, 0, 0, 0, 0, []));
         Files().Should().Equal("2026/05/Shop-2026-05-09-2.pdf", "2026/05/Vendor-2026-05-09-1.pdf");
         Read("2026/05/Vendor-2026-05-09-1.pdf").Should().Be("PDF-A");
         Read("2026/05/Shop-2026-05-09-2.pdf").Should().Be("printed <p>b</p>");
@@ -75,7 +75,7 @@ public sealed class ExportDocumentsTests : IDisposable
         Add("unread", "2.pdf", DocumentKind.Pdf, "2", null, ProcessingStatus.NeedsTemplate);
         Add("ad", "3.pdf", DocumentKind.Pdf, "3", null, ProcessingStatus.NotInvoice);
 
-        (await Run()).Should().BeEquivalentTo(new ExportDocuments.Result(0, 0, 0, 0, 0, []));
+        (await Run()).Should().BeEquivalentTo(new ExportDocuments.Result(0, 0, 0, 0, 0, 0, []));
         (await Run(year: 2025)).Copied.Should().Be(1);
         Files().Should().Equal("2025/12/Old-2025-12-31-1.pdf");
         _printer.Sessions.Should().Be(0);
@@ -90,8 +90,52 @@ public sealed class ExportDocumentsTests : IDisposable
 
         await Run();
 
-        Files().Should().Equal("2026/05/Vendor-2026-05-09-R7.pdf");
+        Files().Should().Equal("2026/05/Vendor-2026-05-09-R7.pdf", "2026/05/Vendor-2026-05-09-R7.xml");
         Read("2026/05/Vendor-2026-05-09-R7.pdf").Should().Be("PDF");
+        Read("2026/05/Vendor-2026-05-09-R7.xml").Should().Be("<x/>");
+    }
+
+    [Fact]
+    public async Task A_separate_xml_goes_along_with_the_pdf_of_the_same_invoice()
+    {
+        Add("a", "1.pdf", DocumentKind.Pdf, "PDF1", Invoice("Vendor", "1"));
+        Add("a", "2.pdf", DocumentKind.Pdf, "PDF2", Invoice("Vendor", "2"));
+        Add("a", "2.xml", DocumentKind.EInvoiceXml, "<two/>", Invoice("Vendor", "2"));
+        Add("b", "3.pdf", DocumentKind.Pdf, "PDF3", Invoice("Vendor", "3"));
+        Add("b", "3.xml", DocumentKind.EInvoiceXml, "<three/>", Invoice("Vendor", "R-3"));
+
+        var result = await Run();
+
+        result.Should().BeEquivalentTo(new ExportDocuments.Result(3, 0, 0, 2, 0, 0, []));
+        Files().Should().Equal("2026/05/Vendor-2026-05-09-1.pdf", "2026/05/Vendor-2026-05-09-2.pdf", "2026/05/Vendor-2026-05-09-2.xml",
+            "2026/05/Vendor-2026-05-09-3.pdf", "2026/05/Vendor-2026-05-09-3.xml");
+        Read("2026/05/Vendor-2026-05-09-2.xml").Should().Be("<two/>");
+    }
+
+    [Fact]
+    public async Task A_missing_xml_is_added_without_touching_the_existing_pdf()
+    {
+        Add("a", "1.pdf", DocumentKind.Pdf, "PDF", Invoice("Vendor", "1"));
+        Add("a", "1.xml", DocumentKind.EInvoiceXml, "<x/>", Invoice("Vendor", "1"));
+        await Run();
+        File.Delete(Path.Combine(Out, "2026/05/Vendor-2026-05-09-1.xml"));
+        File.WriteAllText(Path.Combine(Out, "2026/05/Vendor-2026-05-09-1.pdf"), "edited");
+
+        (await Run()).XmlFiles.Should().Be(1);
+
+        Read("2026/05/Vendor-2026-05-09-1.pdf").Should().Be("edited");
+    }
+
+    [Fact]
+    public async Task Of_two_equal_pdfs_the_one_with_xml_is_exported()
+    {
+        Add("1", "a.pdf", DocumentKind.Pdf, "same", Invoice("Vendor", "1"));
+        Add("2", "a.pdf", DocumentKind.Pdf, "same", Invoice("Vendor", "1"));
+        Add("2", "a.xml", DocumentKind.EInvoiceXml, "<x/>", Invoice("Vendor", "1"));
+
+        await Run();
+
+        Files().Should().Equal("2026/05/Vendor-2026-05-09-1.pdf", "2026/05/Vendor-2026-05-09-1.xml");
     }
 
     private static string Ubl(string attachment = "") => $"""
@@ -165,7 +209,7 @@ public sealed class ExportDocumentsTests : IDisposable
         await Run(vendorFirst: true);
         (await Run(vendorFirst: true)).Existing.Should().Be(2);
 
-        Files().Should().Equal("SEEGER/SEEGER-2026-05-09-1.pdf", "SEEGER/Seeger-2026-05-09-2.pdf");
+        Files().Should().Equal("SEEGER/2026/SEEGER-2026-05-09-1.pdf", "SEEGER/2026/Seeger-2026-05-09-2.pdf");
     }
 
     [Fact]

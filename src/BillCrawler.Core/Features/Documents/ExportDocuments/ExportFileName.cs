@@ -6,8 +6,8 @@ using BillCrawler.Core.Shared.Storage;
 namespace BillCrawler.Core.Features.Documents.ExportDocuments;
 
 /// <summary>
-/// <c>{year}/{month}/{vendor}-{year}-{month}-{day}-{invoice no.}.pdf</c>, or in a folder per vendor
-/// (<c>{vendor}/…</c>) instead of year and month. Valid on Windows, macOS and Linux.
+/// <c>{year}/{month}/{vendor}-{year}-{month}-{day}-{invoice no.}.pdf</c>, or in a folder per vendor and year
+/// (<c>{vendor}/{year}/…</c>) instead of year and month. Valid on Windows, macOS and Linux.
 /// </summary>
 public static partial class ExportFileName
 {
@@ -27,7 +27,7 @@ public static partial class ExportFileName
             vendor = "_" + vendor;
         var number = Clean(invoice.InvoiceNumber, MaxNumberBytes) is { Length: > 0 } n ? n : NoNumber;
         // Windows drops dots and spaces at the end of a folder name.
-        var folder = vendorFirst ? vendor.TrimEnd(' ', '.') : date.ToString("yyyy'/'MM", CultureInfo.InvariantCulture);
+        var folder = vendorFirst ? string.Create(CultureInfo.InvariantCulture, $"{vendor.TrimEnd(' ', '.')}/{date:yyyy}") : date.ToString("yyyy'/'MM", CultureInfo.InvariantCulture);
         var suffix = copy > 1 ? $"-{copy}" : "";
         return string.Create(CultureInfo.InvariantCulture, $"{folder}/{vendor}-{date:yyyy-MM-dd}-{number}{suffix}.pdf");
     }
