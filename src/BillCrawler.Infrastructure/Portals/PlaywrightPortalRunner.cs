@@ -42,6 +42,9 @@ public interface IPortalCrawler
     /// </summary>
     bool FilesUnderVendorMails => true;
 
+    /// <summary>The id of the invoice a mail body links to; null when it links none or the portal has no such links.</summary>
+    string? LinkedInvoiceId(string mailHtml) => null;
+
     /// <summary>
     /// For a portal without login: downloads the invoices linked in these stored mails (all from <see cref="VendorDomain"/>).
     /// The mail fetch calls it for the mails it has just stored.
@@ -154,8 +157,30 @@ public sealed class PlaywrightPortalRunner(
     public DateTimeOffset? SessionSavedAt(string name) =>
         File.Exists(SessionPath(name)) ? File.GetLastWriteTimeUtc(SessionPath(name)) : null;
 
-    /// <summary>The vendor's mail domain, e.g. <c>congstar.de</c>.</summary>
-    public string VendorDomain(string name) => Find(name).VendorDomain;
+    /// <summary>
+    /// The vendor's mails among <paramref name="documents"/> whose invoice a run of the portal can still add, oldest
+    /// first. None for a portal that never files under mails; a second mail about an invoice that is already stored
+    /// (EasyPark sends some receipts twice) does not count either.
+    /// </summary>
+    public async Task<IReadOnlyList<SourceInfo>> MailsWaitingForInvoiceAsync(string name, IReadOnlyList<CollectedDocument> documents, CancellationToken ct)
+    {
+        var crawler = Find(name);
+        if (!crawler.FilesUnderVendorMails)
+            return [];
+
+        var origins = documents.Select(d => d.Origin).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        var waiting = new List<SourceInfo>();
+        foreach (var mail in NotificationMailMatcher.MailsWithoutInvoiceFile(documents, crawler.VendorDomain))
+        {
+            var body = documents.FirstOrDefault(d => d.Kind == DocumentKind.MailBody && SourceInfo.GroupIdOf(d.Source) == SourceInfo.GroupIdOf(mail));
+            var invoiceId = body is not null && File.Exists(body.FilePath)
+                ? crawler.LinkedInvoiceId(await File.ReadAllTextAsync(body.FilePath, ct))
+                : null;
+            if (invoiceId is null || !origins.Contains($"portal:{crawler.Name}:{invoiceId}"))
+                waiting.Add(mail);
+        }
+        return waiting;
+    }
 
     /// <summary>True when credentials for the portal are configured.</summary>
     public bool HasCredentials(string name) => CredentialsFor(name) is not null;
