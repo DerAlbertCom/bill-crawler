@@ -11,6 +11,7 @@ using BillCrawler.Infrastructure.Portals.EasyPark;
 using BillCrawler.Infrastructure.Portals.EweGo;
 using BillCrawler.Infrastructure.Portals.Ghost;
 using BillCrawler.Infrastructure.Portals.Ksta;
+using BillCrawler.Infrastructure.Portals.Leo;
 using BillCrawler.Infrastructure.Portals.Paddle;
 using BillCrawler.Infrastructure.Portals.Spiegel;
 using BillCrawler.Infrastructure.Portals.Tesla;
@@ -54,6 +55,7 @@ public static class InfrastructureModule
         services.AddSingleton<IPortalCrawler, YouTubeCrawler>();
         services.AddSingleton<IPortalCrawler, SpiegelCrawler>();
         services.AddSingleton<IPortalCrawler, KstaCrawler>();
+        services.AddSingleton<IPortalCrawler, LeoCrawler>();
         // Hosts with a person at hand (CLI, web UI) register their own prompt.
         services.TryAddSingleton<ISecondFactorPrompt, UnavailableSecondFactorPrompt>();
         services.AddSingleton<PlaywrightPortalRunner>();
