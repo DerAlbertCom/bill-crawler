@@ -12,6 +12,7 @@ src/
       Documents/
         ListDocuments/  ImportDocument/  ProcessDocuments/
         ShowText/              a document's text as templates see it (`documents text`)
+        ExportDocuments/       a year's invoices as PDF files (CLI)
         SearchDocuments/       one row per mail, filters, server-side paging (web UI)
         MarkNotInvoice/  MarkInvoice/  user decisions, MarkNotInvoice can save a rule
       Rules/
@@ -25,12 +26,14 @@ src/
       Templates/               ParsingTemplate, TemplateEngine (deterministic), ITemplateStore
       EInvoices/               EInvoiceXmlReader (CII + UBL via System.Xml.Linq)
       Text/                    ITextExtractor, TextNormalizer
+      Pdf/                     IHtmlPdfPrinter
       Ai/                      IAiClient (provider-neutral)
       Classification/          MailConditions, NotInvoiceRule (+ NotInvoiceMarking), CollectRule and their stores
   BillCrawler.Infrastructure/  adapters to external systems and libraries
     Mail/                      GraphMailboxClient (Office 365 via Microsoft Graph)
     Ai/                        AnthropicAiClient (Claude), OpenAiCompatibleAiClient (OpenAI, OpenRouter, OpenCode)
     Text/                      PdfHtmlTextExtractor (PdfPig, HtmlAgilityPack)
+    Pdf/                       PlaywrightHtmlPdfPrinter (mail HTML to PDF with Chromium, scripts off)
     Storage/                   file-system document and template stores
     Portals/                   Playwright portal runner + IPortalCrawler
   BillCrawler.Cli/             CLI host (System.CommandLine); Features/* mirror the Core slices

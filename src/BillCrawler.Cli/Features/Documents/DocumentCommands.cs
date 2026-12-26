@@ -2,6 +2,7 @@ using System.CommandLine;
 using BillCrawler.Cli.Hosting;
 using BillCrawler.Core.Shared.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using Export = BillCrawler.Core.Features.Documents.ExportDocuments.ExportDocuments;
 using Import = BillCrawler.Core.Features.Documents.ImportDocument.ImportDocument;
 using Invoice = BillCrawler.Core.Features.Documents.MarkInvoice.MarkInvoice;
 using List = BillCrawler.Core.Features.Documents.ListDocuments.ListDocuments;
@@ -47,6 +48,36 @@ public sealed class ImportDocumentCommand : ICliCommand
                 new Import.Command(info.Name, Import.ContentTypeFor(info.Name), await File.ReadAllBytesAsync(info.FullName, ct), parse.GetValue(sender)), ct);
             Console.WriteLine($"Imported as {doc.Id}");
             return 0;
+        });
+        return command;
+    }
+}
+
+public sealed class ExportDocumentsCommand : ICliCommand
+{
+    public IReadOnlyList<string> Group => ["documents"];
+
+    public Command Create(IServiceProvider services)
+    {
+        var year = new Argument<int>("year") { Description = "Calendar year of the invoice dates." };
+        var output = new Option<DirectoryInfo>("--output", "-o") { Description = "Folder to write to; gets {year}/{month}/{vendor}-{date}-{invoice no.}.pdf.", Required = true };
+        var vendorFirst = new Option<bool>("--vendor-first") { Description = "A folder per vendor: {vendor}/{vendor}-{date}-{invoice no.}.pdf." };
+        var overwrite = new Option<bool>("--overwrite") { Description = "Write files again that are already there." };
+        var noImages = new Option<bool>("--no-images") { Description = "Don't load images from the web when printing HTML invoices; their servers then don't learn about it." };
+        var command = new Command("export", "Export the invoices of a year as PDF: the original PDF, or the mail or XML made into one.") { year, output, vendorFirst, overwrite, noImages };
+        command.SetAction(async (parse, ct) =>
+        {
+            var folder = parse.GetValue(output)!.FullName;
+            var result = await services.GetRequiredService<Export.Handler>().HandleAsync(
+                new Export.Command(parse.GetValue(year), folder, parse.GetValue(overwrite), !parse.GetValue(noImages), parse.GetValue(vendorFirst)), ct);
+            Console.WriteLine($"{result.Copied + result.Printed + result.FromXml} invoice(s) written to {folder}: {result.Copied} original PDF, {result.Printed} made from HTML, {result.FromXml} XML with a PDF.");
+            if (result.Existing > 0)
+                Console.WriteLine($"{result.Existing} already there and kept (--overwrite writes them again).");
+            if (result.Duplicates > 0)
+                Console.WriteLine($"{result.Duplicates} stored twice with the same file, exported once.");
+            foreach (var problem in result.Problems)
+                Console.Error.WriteLine($"Not exported: {problem}");
+            return result.Problems.Count == 0 ? 0 : 1;
         });
         return command;
     }

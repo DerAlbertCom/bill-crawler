@@ -22,12 +22,21 @@ dotnet run --project src/BillCrawler.Cli -- documents import invoice.pdf --sende
 dotnet run --project src/BillCrawler.Cli -- documents process
 dotnet run --project src/BillCrawler.Cli -- documents text "<document-id>"          # the text templates see
 dotnet run --project src/BillCrawler.Cli -- documents list
+dotnet run --project src/BillCrawler.Cli -- documents export 2026 --output ~/invoices   # the year's invoices as PDF
 dotnet run --project src/BillCrawler.Cli -- templates learn "<document-id>"     # calls the AI
 ```
 
 All data (documents, templates, mailbox sign-in) lives in one folder shared by CLI and API:
 `~/.local/share/bill-crawler` on Linux, `%LOCALAPPDATA%\bill-crawler` on Windows. Override it with
 `Storage:DataDirectory` (e.g. `BILLCRAWLER_Storage__DataDirectory=/srv/bill-crawler`).
+
+`documents export` takes the year from the invoice date and writes
+`{year}/{month}/{vendor}-{year}-{month}-{day}-{invoice no.}.pdf`, or with `--vendor-first`
+`{vendor}/{vendor}-{year}-{month}-{day}-{invoice no.}.pdf`, with names that are valid on Windows, macOS and Linux
+(`NoNumber` without an invoice number, `-2` for a different file of the same name). It copies the original PDF; an invoice
+that only exists as a mail is printed to PDF, loading its images from the web unless `--no-images` is given. An e-invoice that only
+exists as XML is exported as XML and PDF: the PDF inside the XML, or a plain invoice page made from its data. Documents
+that were not parsed are left out. A second run keeps existing files; `--overwrite` writes them again.
 
 Office 365: see [docs/setup-office365.md](docs/setup-office365.md), then `mail login` and `mail fetch`.
 `mail fetch` picks up new mail since the last fetch; `mail fetch --since 2024-01-01` also collects older mail.

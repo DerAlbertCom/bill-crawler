@@ -78,7 +78,7 @@ public sealed class PlaywrightPortalRunner(
         var credentials = RequiredCredentials(crawler) with { Headless = headless };
 
         using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright, headless);
+        await using var browser = await LaunchAsync(playwright, headless, logger);
         await using var context = await browser.NewContextAsync(ContextOptions(browser, crawler.Name));
         var page = await context.NewPageAsync();
 
@@ -116,7 +116,7 @@ public sealed class PlaywrightPortalRunner(
 
         var saved = 0;
         using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright, headless: true);
+        await using var browser = await LaunchAsync(playwright, headless: true, logger);
         foreach (var (crawler, vendorMails) in work)
         {
             try
@@ -146,7 +146,7 @@ public sealed class PlaywrightPortalRunner(
         var credentials = RequiredCredentials(crawler) with { Headless = headless };
 
         using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright, headless);
+        await using var browser = await LaunchAsync(playwright, headless, logger);
         await using var context = await browser.NewContextAsync(ContextOptions(browser, crawler.Name));
         var page = await context.NewPageAsync();
         await crawler.EnsureLoggedInAsync(page, credentials, ct);
@@ -249,7 +249,7 @@ public sealed class PlaywrightPortalRunner(
         var harPath = Path.Combine(folder, $"{SafeName(portalName)}-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.har");
 
         using var playwright = await Playwright.CreateAsync();
-        await using var browser = await LaunchAsync(playwright, headless: false);
+        await using var browser = await LaunchAsync(playwright, headless: false, logger);
         var options = ContextOptions(browser, portalName);
         // The page follows the window size; the default fixed 1280x720 viewport cuts off pages in a resized or tiled window
         options.ViewportSize = ViewportSize.NoViewport;
@@ -290,7 +290,7 @@ public sealed class PlaywrightPortalRunner(
     }
 
     /// <summary>Launches Chromium; installs it first if this Playwright version's browser is missing.</summary>
-    private async Task<IBrowser> LaunchAsync(IPlaywright playwright, bool headless)
+    internal static async Task<IBrowser> LaunchAsync(IPlaywright playwright, bool headless, ILogger logger)
     {
         var options = new BrowserTypeLaunchOptions
         {
