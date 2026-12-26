@@ -213,6 +213,20 @@ public static class FetchInvoices
             invoiceAttachments.Any(a => ContainsKeyword(keywords, a.Name) || a.Name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase));
 
         public static bool ContainsKeyword(IEnumerable<string> keywords, params string?[] texts) =>
-            texts.Any(t => !string.IsNullOrEmpty(t) && keywords.Any(k => t.Contains(k, StringComparison.OrdinalIgnoreCase)));
+            texts.Any(t => !string.IsNullOrEmpty(t) && keywords.Any(k => Contains(t, k)));
+
+        /// <summary>A keyword with a leading space has to start a word; any other may be part of one.</summary>
+        private static bool Contains(string text, string keyword)
+        {
+            if (!keyword.StartsWith(' '))
+                return text.Contains(keyword, StringComparison.OrdinalIgnoreCase);
+            var word = keyword.TrimStart();
+            for (var i = text.IndexOf(word, StringComparison.OrdinalIgnoreCase); i >= 0; i = text.IndexOf(word, i + 1, StringComparison.OrdinalIgnoreCase))
+            {
+                if (i == 0 || !char.IsLetterOrDigit(text[i - 1]))
+                    return true;
+            }
+            return false;
+        }
     }
 }

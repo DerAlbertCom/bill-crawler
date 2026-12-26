@@ -14,6 +14,12 @@ public class InvoiceMailRulesTests
     [InlineData("Ihre Rechnung für November", true)]
     [InlineData("Your invoice #123", true)]
     [InlineData("Newsletter Dezember", false)]
+    [InlineData("Ihre Monatsrechnung", true)]
+    [InlineData("Votre nouvelle facture Bip&Go est disponible", true)]
+    [InlineData("Facture n° 12", true)]
+    [InlineData("Détail d'une facture", true)]
+    [InlineData("Phone manufacturers are in trouble", false)]
+    [InlineData("A manufacturer's facture", true)]
     public void Subject_keywords_make_a_candidate(string subject, bool expected) =>
         InvoiceMailRules.IsCandidate(Keywords, Mail(subject), []).Should().Be(expected);
 
