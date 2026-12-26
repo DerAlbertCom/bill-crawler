@@ -80,6 +80,9 @@
         <td class="num">
           @if (g.invoice?.grossAmount != null) {
             {{ g.invoice!.grossAmount | currency: g.invoice!.currency ?? 'EUR' }}
+            @if ((g.invoice!.currency ?? 'EUR') !== 'EUR') {
+              <div class="muted">{{ g.invoice!.currency }}</div>
+            }
           }
         </td>
       </tr>

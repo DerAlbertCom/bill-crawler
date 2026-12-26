@@ -11,7 +11,7 @@ public static class SearchDocuments
 {
     public const int MaxPageSize = 200;
 
-    /// <param name="Text">Words that must all appear in sender, subject, mail folder, file names, vendor, invoice or customer number, or amount.</param>
+    /// <param name="Text">Words that must all appear in sender, subject, mail folder, file names, vendor, invoice or customer number, amount or currency (<c>GBP</c>, <c>£</c>).</param>
     /// <param name="Status">Only mails in this state. Null: all except <see cref="ProcessingStatus.NotInvoice"/>.</param>
     /// <param name="From">Received on or after.</param>
     /// <param name="Before">Received before.</param>
@@ -174,6 +174,13 @@ public static class SearchDocuments
                 first.Folder);
         });
 
+    /// <summary>The currency as code and as the list shows it, e.g. <c>GBP £10.79</c>.</summary>
+    private static string CurrencyWords(string code, decimal gross)
+    {
+        var symbol = code.ToUpperInvariant() switch { "EUR" => "€", "USD" => "$", "GBP" => "£", _ => null };
+        return symbol is null ? code : string.Create(CultureInfo.InvariantCulture, $"{code} {symbol}{gross:0.00}");
+    }
+
     private static bool Matches(Group g, string[] words)
     {
         if (words.Length == 0)
@@ -184,6 +191,7 @@ public static class SearchDocuments
             g.Sender, g.Subject, g.Folder, invoice?.VendorName, invoice?.InvoiceNumber, invoice?.CustomerNumber,
             invoice?.GrossAmount?.ToString("0.00", CultureInfo.InvariantCulture),
             invoice?.GrossAmount?.ToString("0.00", CultureInfo.GetCultureInfo("de-DE")),
+            invoice?.GrossAmount is { } gross ? CurrencyWords(invoice.Currency ?? "EUR", gross) : null,
         }.Concat(g.Documents.Select(d => d.FileName))
             .Concat(g.Documents.Where(d => d.JoinedFrom is not null).SelectMany(d => new[] { d.Sender, d.Subject }))
             .Where(s => !string.IsNullOrEmpty(s)));
