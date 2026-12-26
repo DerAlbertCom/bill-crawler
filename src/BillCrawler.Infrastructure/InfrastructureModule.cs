@@ -6,6 +6,7 @@ using BillCrawler.Core.Shared.Text;
 using BillCrawler.Infrastructure.Ai;
 using BillCrawler.Infrastructure.Mail;
 using BillCrawler.Infrastructure.Portals;
+using BillCrawler.Infrastructure.Portals.BipAndGo;
 using BillCrawler.Infrastructure.Portals.Congstar;
 using BillCrawler.Infrastructure.Portals.EasyPark;
 using BillCrawler.Infrastructure.Portals.EweGo;
@@ -46,6 +47,7 @@ public static class InfrastructureModule
 
         services.AddSingleton<MailedCodeReader>();
         // One IPortalCrawler per vendor portal.
+        services.AddSingleton<IPortalCrawler, BipAndGoCrawler>();
         services.AddSingleton<IPortalCrawler, CongstarCrawler>();
         services.AddSingleton<IPortalCrawler, PaddleCrawler>();
         services.AddSingleton<IPortalCrawler, EasyParkCrawler>();
