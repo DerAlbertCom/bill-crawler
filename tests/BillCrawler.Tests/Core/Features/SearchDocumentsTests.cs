@@ -100,6 +100,31 @@ public class SearchDocumentsTests
         recent.Items.Select(g => g.Id).Should().Equal("mail:a");
     }
 
+    [Theory]
+    [InlineData("GBP", "mail:gb")]
+    [InlineData("gbp 10,79", "mail:gb")]
+    [InlineData("£", "mail:gb")]
+    [InlineData("£10.79", "mail:gb")]
+    [InlineData("$", "mail:us")]
+    [InlineData("CHF", "mail:ch")]
+    [InlineData("EUR", "mail:de")]
+    public async Task Finds_invoices_by_currency(string text, string expected)
+    {
+        var store = new MemoryStore();
+        store.Add("gb", "a@tesla.com", "Charging", Day, ("1.pdf", ProcessingStatus.Parsed, 10.79m));
+        store.Add("us", "a@ghost.org", "Plan", Day, ("2.pdf", ProcessingStatus.Parsed, 5m));
+        store.Add("ch", "a@shop.ch", "Order", Day, ("3.pdf", ProcessingStatus.Parsed, 7m));
+        store.Add("de", "a@telekom.de", "Phone", Day, ("4.pdf", ProcessingStatus.Parsed, 10.79m));
+        store.SetCurrency("gb", "GBP");
+        store.SetCurrency("us", "USD");
+        store.SetCurrency("ch", "CHF");
+        store.SetCurrency("de", null); // counts as EUR, as in the totals
+
+        var result = await new SearchDocuments.Handler(store).HandleAsync(new SearchDocuments.Query(text), CancellationToken.None);
+
+        result.Items.Select(g => g.Id).Should().Equal(expected);
+    }
+
     [Fact]
     public async Task A_joined_receipt_shows_in_the_invoice_entry_and_is_counted_once()
     {
@@ -144,6 +169,15 @@ public class SearchDocumentsTests
                 var invoice = gross is null ? null : new InvoiceData { GrossAmount = gross, Currency = "EUR", VendorName = sender };
                 _docs.Add((new CollectedDocument($"{mailId}/{file}", file, file, "", kind, source),
                     new ProcessingResult(status, null, invoice, [], receivedAt)));
+            }
+        }
+
+        public void SetCurrency(string mailId, string? currency)
+        {
+            for (var i = 0; i < _docs.Count; i++)
+            {
+                if (_docs[i] is { Result: { Invoice: { } invoice } result } entry && entry.Doc.Source.SourceId == mailId)
+                    _docs[i] = (entry.Doc, result with { Invoice = invoice with { Currency = currency } });
             }
         }
 

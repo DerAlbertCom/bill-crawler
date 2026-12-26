@@ -4,7 +4,7 @@
 
 <form class="search" (submit)="search($event)">
   <label class="text">
-    Words in sender, subject, folder, file name, vendor, invoice / customer no. or amount
+    Words in sender, subject, folder, file name, vendor, invoice / customer no., amount or currency (e.g. GBP)
     <input type="search" [value]="text()" (input)="text.set(value($event))" placeholder="e.g. telekom 2026" autofocus />
   </label>
   <label>
