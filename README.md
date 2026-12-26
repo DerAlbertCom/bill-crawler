@@ -36,6 +36,12 @@ Mails in Deleted Items and Junk are skipped; change that with `Mail:SkipFolders`
 ### Web UI
 
 ```bash
+./dev.sh                                       # starts both, Ctrl+C stops both
+```
+
+Or each on its own:
+
+```bash
 dotnet run --project src/BillCrawler.Api      # http://localhost:5278, OpenAPI at /openapi/v1.json in Development
 cd web && npm install && npx ng serve          # http://localhost:4200, proxies /api to the API
 ```
