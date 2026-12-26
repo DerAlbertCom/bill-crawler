@@ -75,7 +75,11 @@ const POLL_MS = 1000;
                   @case ('Running') {
                     <div class="notice running">
                       <progress></progress>
-                      <span>{{ phaseText(job) }}</span>
+                      @if (job.notice) {
+                        <strong role="alert">{{ job.notice }}</strong>
+                      } @else {
+                        <span>{{ phaseText(job) }}</span>
+                      }
                       <button class="small secondary" (click)="cancel(p)">Stop</button>
                     </div>
                   }

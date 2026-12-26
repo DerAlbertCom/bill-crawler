@@ -209,6 +209,8 @@ export interface PortalJob {
   /** What the portal said when it asked for the one-time code (e.g. where the SMS went). */
   codePrompt: string | null;
   error: string | null;
+  /** What to do elsewhere while the run waits, e.g. the number to type into an authenticator app. */
+  notice: string | null;
 }
 
 export interface PortalInfo {
