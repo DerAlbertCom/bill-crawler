@@ -18,6 +18,7 @@ public enum PortalJobState
 /// <param name="LoginOnly">Only log in and keep the session, download nothing.</param>
 /// <param name="Phase"><c>login</c>, <c>downloading</c> or <c>processing</c>.</param>
 /// <param name="CodePrompt">What the portal said when it asked for the code, e.g. where the SMS went.</param>
+/// <param name="Notice">What the user has to do elsewhere while the run waits, e.g. the number to type into an authenticator app.</param>
 public sealed record PortalJobStatus(
     string Portal,
     PortalJobState State,
@@ -28,7 +29,8 @@ public sealed record PortalJobStatus(
     DateTimeOffset? FinishedAt,
     int Saved,
     string? CodePrompt,
-    string? Error);
+    string? Error,
+    string? Notice = null);
 
 /// <param name="NeedsLogin">False when the portal's invoices open without an account (links in the vendor's mails).</param>
 /// <param name="MailsWithoutInvoice">Stored mails from the vendor (last year) without an invoice file and not marked
@@ -169,6 +171,12 @@ public sealed class PortalJobs(
         }
     }
 
+    Task ISecondFactorPrompt.ShowAsync(string portal, string? message, CancellationToken ct)
+    {
+        Update(portal, s => s with { Notice = message });
+        return Task.CompletedTask;
+    }
+
     private async Task RunAsync(string portal, bool loginOnly, DateTimeOffset? since, CancellationToken ct)
     {
         try
@@ -199,7 +207,7 @@ public sealed class PortalJobs(
     }
 
     private void Finish(string portal, PortalJobState state, string? error) =>
-        Update(portal, s => s with { State = state, FinishedAt = time.GetUtcNow(), CodePrompt = null, Error = error });
+        Update(portal, s => s with { State = state, FinishedAt = time.GetUtcNow(), CodePrompt = null, Notice = null, Error = error });
 
     private void Update(string portal, Func<PortalJobStatus, PortalJobStatus> change)
     {

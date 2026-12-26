@@ -13,4 +13,11 @@ public sealed class ConsoleSecondFactorPrompt : ISecondFactorPrompt
         Console.Write("Code: ");
         return (await Task.Run(Console.ReadLine, ct))?.Trim() ?? throw new OperationCanceledException();
     }
+
+    public Task ShowAsync(string portal, string? message, CancellationToken ct)
+    {
+        if (message is not null)
+            Console.WriteLine($"{portal}: {message}");
+        return Task.CompletedTask;
+    }
 }
