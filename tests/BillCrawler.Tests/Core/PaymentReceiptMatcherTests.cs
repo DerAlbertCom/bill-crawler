@@ -30,6 +30,15 @@ public class PaymentReceiptMatcherTests
         PaymentReceiptMatcher.Match([youtube, paypal]).Should().HaveCount(joined ? 1 : 0);
     }
 
+    [Fact]
+    public void Joins_a_PayPal_receipt_with_a_cut_off_merchant_name_into_the_Spiegel_invoice()
+    {
+        var spiegel = Entry("sp", "portal@spiegel.de", "SPIEGEL-Verlag Rudolf Augstein GmbH & Co. KG", 14.36m, "EUR", Day);
+        var paypal = Entry("paypal", "service@paypal.de", "SPIEGEL-Verlag Rudol...", 14.36m, "EUR", Day.AddHours(2));
+
+        PaymentReceiptMatcher.Match([spiegel, paypal]).Should().ContainSingle().Which.Invoice.Should().Be(spiegel.Source);
+    }
+
     [Theory]
     [InlineData(65.56, "USD", 0, "help@paddle.com")] // other amount
     [InlineData(65.55, "EUR", 0, "help@paddle.com")] // other currency
