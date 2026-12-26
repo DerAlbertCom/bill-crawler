@@ -9,9 +9,11 @@ public sealed class MailFetchOptions
 {
     public const string SectionName = "Mail";
 
-    /// <summary>Words in subject, preview or attachment name that make a mail an invoice candidate.</summary>
+    /// <summary>Words in subject, preview or attachment name that make a mail an invoice candidate. They match inside
+    /// words too ("Monatsrechnung"); one with a leading space only at the start of a word, so " facture" (French) does not
+    /// pick up "manufacturer".</summary>
     public List<string> Keywords { get; set; } =
-        ["rechnung", "invoice", "beleg", "receipt", "quittung", "gutschrift", "abrechnung", "faktura", "xrechnung", "zugferd"];
+        ["rechnung", "invoice", "beleg", "receipt", "quittung", "gutschrift", "abrechnung", "faktura", "xrechnung", "zugferd", " facture"];
 
     /// <summary>
     /// Folders whose mails are not collected, as Graph well-known names: <c>deleteditems</c>, <c>junkemail</c>,
