@@ -12,7 +12,7 @@ namespace BillCrawler.Infrastructure.Portals.Tesla;
 
 /// <summary>
 /// Tesla account (<c>www.tesla.com/teslaaccount</c>): the monthly Premium Connectivity invoices (and FSD subscription
-/// invoices, when there are any), and the Supercharger invoices of charging exports. Tesla sends no invoice mails. The account pages read a JSON API on
+/// invoices, when there are any), the Supercharger invoices of charging exports, and the invoices of Tesla Shop orders. Tesla sends no invoice mails. The account pages read a JSON API on
 /// www.tesla.com that works with the login cookies: <c>oxp-bff-api/user-orders</c> lists the cars (reservation number
 /// <c>rn</c>), <c>ownership/oxp-bff-api/documents?rn=</c> lists their invoices, <c>ownership/invoice/{id}?rn=</c> gives
 /// one PDF. The crawler calls that API from inside the logged-in page.
@@ -28,6 +28,10 @@ namespace BillCrawler.Infrastructure.Portals.Tesla;
 /// <c>/teslaaccount/invoices/api/charging/download-invoices?documentId=</c> with one folder per charging session
 /// (<c>{sessionId}/{invoiceNo}_DE-DE.pdf</c>). The crawler fetches that ZIP for each stored export mail with a live link
 /// and stores each PDF as its own item, dated by its "Rechnungsdatum".</para>
+/// <para>Shop orders are on <c>shop.tesla.com</c>, which has its own session: <c>/api/web/auth/login</c> gets one from the
+/// account login without asking anything. <c>/api/web/account/orders</c> lists the orders, <c>orders/lookup</c> names the
+/// invoices of one (<c>invoiceData[].dms_ref_id</c>), <c>orders/invoice</c> gives the PDF.</para>
+/// <para>Invoices of service visits are neither in the account pages nor in the shop, only in the Tesla app.</para>
 /// <para>Akamai on www.tesla.com answers "Access Denied" to a browser that says "HeadlessChrome"; the runner sends a
 /// desktop Chrome user agent.</para>
 /// </remarks>
@@ -35,8 +39,11 @@ public sealed partial class TeslaCrawler(IDocumentStore store, ILogger<TeslaCraw
 {
     private const string AuthHost = "auth.tesla.com";
     private const string Base = "https://www.tesla.com";
+    private const string ShopBase = "https://shop.tesla.com";
     private static readonly TimeSpan LoginTimeout = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan ExportLinkLifetime = TimeSpan.FromHours(72);
+    /// <summary>How long after the order an invoice may come (the shop bills on shipping).</summary>
+    private static readonly TimeSpan ShopInvoiceDelay = TimeSpan.FromDays(60);
     private static readonly TimeZoneInfo Berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
 
     /// <summary>The invoice lists of the documents answer that hold monthly subscription invoices.</summary>
@@ -77,6 +84,86 @@ public sealed partial class TeslaCrawler(IDocumentStore store, ILogger<TeslaCraw
 
         await foreach (var download in DownloadChargingExportsAsync(page, ct))
             yield return download;
+
+        // Last: it leaves www.tesla.com, whose API the parts above call from inside the page.
+        await foreach (var download in DownloadShopInvoicesAsync(page, credentials, since, ct))
+            yield return download;
+    }
+
+    /// <summary>The invoices of the orders in the Tesla Shop (accessories, spare parts).</summary>
+    private async IAsyncEnumerable<PortalDownload> DownloadShopInvoicesAsync(IPage page, PortalCredentials credentials, DateTimeOffset since,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        var email = await EnsureShopSessionAsync(page, credentials, ct);
+
+        var orders = new List<ShopOrder>();
+        for (int number = 1, pages = 1; number <= pages; number++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var answer = await GetJsonAsync(page, $"{ShopBase}/api/web/account/orders?page={number}&locale=de_DE");
+            var found = ParseShopOrders(answer);
+            orders.AddRange(found);
+            pages = answer["pagination"]?["pages"]?.GetValue<int>() ?? 1;
+            if (found.Count > 0 && found.All(o => o.Date < since - ShopInvoiceDelay)) // newest first
+                break;
+        }
+        var wanted = orders.Where(o => o.Date >= since - ShopInvoiceDelay).ToList();
+        logger.LogInformation("tesla: {Count} shop order(s) to look at, {Total} listed", wanted.Count, orders.Count);
+
+        foreach (var order in wanted)
+        {
+            ct.ThrowIfCancellationRequested();
+            var lookup = await page.EvaluateAsync<JsonResult>(PostJsonScript, new
+            {
+                url = $"{ShopBase}/api/web/orders/lookup?locale=de_DE",
+                body = new { orderNumber = order.Number, email },
+            });
+            if (lookup.Status != 200 || JsonNode.Parse(lookup.Text ?? "") is not { } details)
+            {
+                logger.LogWarning("tesla: shop order {Order} gave HTTP {Status}", order.Number, lookup.Status);
+                continue;
+            }
+
+            foreach (var id in ParseShopInvoiceIds(details))
+            {
+                var pdf = await page.EvaluateAsync<PdfResult>(PostPdfScript, new
+                {
+                    url = $"{ShopBase}/api/web/orders/invoice?locale=de_DE",
+                    body = new { orderNumber = order.Number, email, dmsRefId = id },
+                });
+                var content = pdf.Base64 is { Length: > 0 } b64 ? Convert.FromBase64String(b64) : [];
+                if (!content.AsSpan().StartsWith("%PDF"u8))
+                {
+                    logger.LogWarning("tesla: invoice {Invoice} of shop order {Order} gave HTTP {Status}, no PDF", id, order.Number, pdf.Status);
+                    continue;
+                }
+                var date = InvoiceDateOf(content) ?? order.Date;
+                if (date >= since)
+                    yield return new PortalDownload(id, date, FileNameFrom(pdf.Disposition) ?? $"Tesla_Shop_{order.Number}.pdf", content);
+            }
+        }
+    }
+
+    /// <summary>Opens the shop and signs in to it with the account's login. Returns the account's e-mail address, which the
+    /// order requests need.</summary>
+    private async Task<string> EnsureShopSessionAsync(IPage page, PortalCredentials credentials, CancellationToken ct)
+    {
+        await page.GotoAsync($"{ShopBase}/de_de/orders");
+        if (ShopEmail(await GetJsonAsync(page, $"{ShopBase}/api/web/session")) is { } known)
+            return known;
+
+        await page.GotoAsync($"{ShopBase}/api/web/auth/login?return_to=%2Fde_de%2Forders");
+        // auth.tesla.com passes a logged-in browser on by itself, after its page has loaded.
+        for (var i = 0; i < 20 && new Uri(page.Url).Host == AuthHost; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            await page.WaitForTimeoutAsync(500);
+        }
+        if (new Uri(page.Url).Host == AuthHost)
+            await EnsureLoggedInAsync(page, credentials, ct);
+        await page.WaitForLoadStateAsync(LoadState.Load);
+        return ShopEmail(await GetJsonAsync(page, $"{ShopBase}/api/web/session"))
+            ?? throw new InvalidOperationException("tesla: the shop did not accept the account's login.");
     }
 
     /// <summary>The Supercharger invoices of the stored export mails whose download link still works.</summary>
@@ -280,6 +367,36 @@ public sealed partial class TeslaCrawler(IDocumentStore store, ILogger<TeslaCraw
             .Distinct()
             .ToList() ?? [];
 
+    public sealed record ShopOrder(string Number, DateTimeOffset Date);
+
+    /// <summary>The orders on one page of the shop's order history.</summary>
+    public static IReadOnlyList<ShopOrder> ParseShopOrders(JsonNode response)
+    {
+        var orders = new List<ShopOrder>();
+        foreach (var order in response["orders"] as JsonArray ?? [])
+        {
+            if (order?["orderNumber"]?.GetValue<string>() is { Length: > 0 } number
+                && DateTimeOffset.TryParse(order["createdAt"]?.GetValue<string>(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date))
+                orders.Add(new ShopOrder(number, date));
+        }
+        return orders;
+    }
+
+    /// <summary>The ids of an order's invoices; none while nothing has been billed.</summary>
+    public static IReadOnlyList<string> ParseShopInvoiceIds(JsonNode order) =>
+        (order["invoiceData"] as JsonArray ?? [])
+            .Select(i => i?["dms_ref_id"]?.GetValue<string>())
+            .OfType<string>()
+            .Where(id => id.Length > 0)
+            .Distinct()
+            .ToList();
+
+    /// <summary>The e-mail address of a signed-in shop session, otherwise null.</summary>
+    public static string? ShopEmail(JsonNode session) =>
+        session["authenticated"]?.GetValue<bool>() == true && session["profile"]?["emailId"]?.GetValue<string>() is { Length: > 0 } email
+            ? email
+            : null;
+
     /// <summary>The subscription invoices from the <c>documents</c> answer, newest first.</summary>
     public static IReadOnlyList<TeslaInvoice> ParseInvoices(JsonNode response)
     {
@@ -330,6 +447,25 @@ public sealed partial class TeslaCrawler(IDocumentStore store, ILogger<TeslaCraw
         async url => {
           const r = await fetch(url, { credentials: 'include', headers: { accept: 'application/json' } });
           return { status: r.status, text: await r.text() };
+        }
+        """;
+
+    private const string PostJsonScript = """
+        async ({ url, body }) => {
+          const r = await fetch(url, { method: 'POST', credentials: 'include', body: JSON.stringify(body),
+            headers: { accept: 'application/json', 'content-type': 'application/json' } });
+          return { status: r.status, text: await r.text() };
+        }
+        """;
+
+    private const string PostPdfScript = """
+        async ({ url, body }) => {
+          const r = await fetch(url, { method: 'POST', credentials: 'include', body: JSON.stringify(body),
+            headers: { accept: 'application/pdf', 'content-type': 'application/json' } });
+          const bytes = new Uint8Array(await r.arrayBuffer());
+          let binary = '';
+          for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          return { status: r.status, disposition: r.headers.get('content-disposition'), base64: btoa(binary) };
         }
         """;
 

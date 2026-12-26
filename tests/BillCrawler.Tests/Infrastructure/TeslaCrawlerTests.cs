@@ -100,6 +100,32 @@ public class TeslaCrawlerTests
         Encoding.ASCII.GetString(invoices[0].Content).Should().StartWith("%PDF");
     }
 
+    [Fact]
+    public void Reads_the_shop_orders()
+    {
+        var json = JsonNode.Parse("""
+            {"orders":[{"orderNumber":"WAAA","status":"DELIVERED","createdAt":"2026-01-25T14:40:22Z"},{"orderNumber":"WBBB","createdAt":null}],
+             "pagination":{"current":1,"pages":2}}
+            """)!;
+        TeslaCrawler.ParseShopOrders(json).Should().Equal(
+            new TeslaCrawler.ShopOrder("WAAA", new DateTimeOffset(2026, 1, 25, 14, 40, 22, TimeSpan.Zero)));
+        TeslaCrawler.ParseShopOrders(JsonNode.Parse("{}")!).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Reads_the_invoice_ids_of_a_shop_order()
+    {
+        TeslaCrawler.ParseShopInvoiceIds(JsonNode.Parse("""{"invoiceData":[{"parts":["1"],"dms_ref_id":"i-1"},{"parts":["2"]}]}""")!).Should().Equal("i-1");
+        TeslaCrawler.ParseShopInvoiceIds(JsonNode.Parse("""{"invoiceData":null}""")!).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Only_a_signed_in_shop_session_has_an_address()
+    {
+        TeslaCrawler.ShopEmail(JsonNode.Parse("""{"authenticated":true,"profile":{"emailId":"a@example.com"}}""")!).Should().Be("a@example.com");
+        TeslaCrawler.ShopEmail(JsonNode.Parse("""{"authenticated":false}""")!).Should().BeNull();
+    }
+
     [Theory]
     [InlineData("161.0.7710.4", "Chrome/161.0.0.0 Safari/537.36")]
     public void The_user_agent_is_a_desktop_chrome(string version, string end)
