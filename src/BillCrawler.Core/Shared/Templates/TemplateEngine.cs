@@ -181,16 +181,27 @@ public static class TemplateEngine
         }
     }
 
-    /// <summary>Parses amounts like <c>1.234,56 €</c>, <c>-12,00</c> or <c>EUR 1,234.56</c> in the given culture.</summary>
+    /// <summary>Parses amounts like <c>1.234,56 €</c>, <c>-12,00</c> or <c>EUR 1,234.56</c> in the given culture.
+    /// An amount in parentheses, as on credit notes (<c>EUR (32.45)</c>), is negative.</summary>
     public static bool TryParseAmount(string raw, CultureInfo culture, out decimal amount)
     {
         var cleaned = new string(raw.Where(c => char.IsDigit(c) || c is '.' or ',' or '-' or '+').ToArray());
-        var negative = cleaned.StartsWith('-') || raw.TrimEnd().EndsWith('-');
+        var negative = cleaned.StartsWith('-') || raw.TrimEnd().EndsWith('-') || InParentheses(raw);
         cleaned = cleaned.Trim('-', '+');
         var ok = decimal.TryParse(cleaned, NumberStyles.AllowThousands | NumberStyles.AllowDecimalPoint, culture, out amount);
         if (ok && negative)
             amount = -amount;
         return ok;
+    }
+
+    /// <summary>True when the parentheses hold the digits and nothing but an amount, so not for "(incl. 19 % VAT) 4.77".</summary>
+    private static bool InParentheses(string raw)
+    {
+        int open = raw.IndexOf('('), close = raw.LastIndexOf(')');
+        return open >= 0 && close > open
+            && raw[(open + 1)..close].Any(char.IsDigit) && !raw[(open + 1)..close].Any(c => c is '(' or ')' or '%')
+            && raw[(open + 1)..close].Count(char.IsLetter) <= 3 // a currency code
+            && !raw[..open].Any(char.IsDigit) && !raw[(close + 1)..].Any(char.IsDigit);
     }
 
     private static CultureInfo CultureFor(string? name)

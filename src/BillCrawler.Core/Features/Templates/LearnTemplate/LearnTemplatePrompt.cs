@@ -58,6 +58,7 @@ internal static class LearnTemplatePrompt
           * dateFormat: for Date, the .NET format of the captured text, e.g. "dd.MM.yyyy" or "d. MMMM yyyy";
             otherwise an empty string.
           * culture: for Date and Decimal, e.g. "de-DE" for 1.234,56 or "en-US" for 1,234.56; otherwise an empty string.
+            An amount in parentheses is negative: capture the parentheses too, e.g. (?<value>\(?[\d,]+\.\d{2}\)?).
           * pick: First, or Last when the label appears more than once and the last occurrence is the right one
             (e.g. a final total after subtotals).
         - fields.vendorName: null for a vendor's own invoices. Use a pattern only when the layout is shared by many
